@@ -250,6 +250,7 @@ with sync_playwright() as p:
     opts = page.locator('.option .option-text').all_inner_texts()
     page.locator('.option').nth(opts.index(ANSWER_BY_SENTENCE[sentence])).click()
     page.wait_for_selector('.feedback.ok')
+    page.evaluate('window.scrollTo(0, 0)')   # 答題後會捲到解析，截圖要從題目開始
     shot(page, 'forms.png')
     page.click('#quit')
     page.evaluate("localStorage.setItem('toeic-cards:gemini-key', 'demo-key-for-screenshot')")
