@@ -44,6 +44,7 @@ python tests/test_inline_lookup.py # 解釋與例句點字查詢、收藏及複�
 python tests/test_phrase_lookup.py # 點字時列出句中片語、變化形、收藏與離線
 python tests/test_library_interactions.py # 1000字互動、星星局部更新與編輯模式
 python tests/test_free_cards.py # 複習選單、自由翻卡與排程／紀錄隔離
+python tests/test_answer_help.py # 答案說明：選項中文、翻譯、點字，作答前不開放
 python tests/test_hard_words.py # 常忘的字：挑字、閱讀、針對測驗、離開條件
 python tests/test_review_order.py # 今日複習順序隨機、不熟的卡不會照固定順序循環
 python tests/test_tour_overlap.py # 額外視窗暫停／恢復，手機空白複習不重疊

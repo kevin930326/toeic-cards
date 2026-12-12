@@ -2,7 +2,7 @@
 //
 // 一篇短文的格式：
 //   { id, type, title, paragraphs: [英文段落], translation: [中文段落], targets: [短文裡用到的單字],
-//     questions: [{ question, options: [4 個], answer: 0–3, explanation }], answers: [使用者選的], at }
+//     questions: [{ question, options: [4 個], answer: 0–3, explanation, questionZh?, optionsZh? }], answers: [使用者選的], at }
 import { shuffle } from './quiz.js?v=forms-1';
 
 export const READING_TYPES = {
@@ -41,7 +41,8 @@ Write ONE ${READING_PROMPT_TYPES[type] || type} in a realistic business context.
 - "targets": the target words you actually used, copied exactly from the list above.
 - Write 3 or 4 multiple-choice questions in TOEIC Part 7 style (purpose of the text, a stated detail, an inference, and one "closest in meaning to" question about one target word as used in the text).
 - Each question has exactly 4 options and exactly one correct answer that can be found in the text. "answer" is the index (0-3) of the correct option.
-- "explanation": one or two short sentences in Traditional Chinese (Taiwan) pointing to where the answer is in the text.`;
+- "explanation": one or two short sentences in Traditional Chinese (Taiwan) pointing to where the answer is in the text.
+- "questionZh" and "optionsZh": Traditional Chinese (Taiwan) translations of the question and of the 4 options, in the same order as "options".`;
 }
 
 export const READING_SCHEMA = {
@@ -60,8 +61,10 @@ export const READING_SCHEMA = {
           options: { type: 'ARRAY', items: { type: 'STRING' } },
           answer: { type: 'INTEGER' },
           explanation: { type: 'STRING' },
+          questionZh: { type: 'STRING' },
+          optionsZh: { type: 'ARRAY', items: { type: 'STRING' } },
         },
-        required: ['question', 'options', 'answer', 'explanation'],
+        required: ['question', 'options', 'answer', 'explanation', 'questionZh', 'optionsZh'],
       },
     },
   },
@@ -97,7 +100,11 @@ export function normalizeReading(raw, words = []) {
     const question = str(q.question, 300);
     if (!question || options.length !== 4 || new Set(options.map((o) => o.toLowerCase())).size !== 4) return null;
     if (!Number.isInteger(answer) || answer < 0 || answer > 3) return null;
-    return { question, options, answer, explanation: str(q.explanation, 400) };
+    // 題目與選項的翻譯（舊短文沒有）；數量不對就整組不用，避免對錯選項
+    const optionsZh = (Array.isArray(q.optionsZh) ? q.optionsZh : []).map((o) => str(o, 200));
+    const questionZh = str(q.questionZh, 300);
+    return { question, options, answer, explanation: str(q.explanation, 400),
+      ...(questionZh && optionsZh.length === 4 && optionsZh.every(Boolean) ? { questionZh, optionsZh } : {}) };
   }).filter(Boolean).slice(0, 4);
   if (questions.length < 3) return null;
   const candidates = words.length ? words : (Array.isArray(raw.targets) ? raw.targets : []);

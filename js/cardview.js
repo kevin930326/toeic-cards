@@ -6,8 +6,9 @@ import { isGenerating } from './generate.js?v=dictionary-scale-1';
 import { wordTokens } from './word-tokens.js';
 import { altLineHTML, openAltDialog } from './alt-meaning-ui.js';
 
-const lookupText = (text, enabled = true) => !enabled ? esc(text) : wordTokens(text).map((part) => part.word
-  ? `<button class="lookup-token" type="button" data-lookup-word="${esc(part.word)}" aria-label="查詢 ${esc(part.text)}">${esc(part.text)}</button>`
+// 英文字變成可以點來查的按鈕（字卡、測驗答案、短文共用）；cls 可加額外樣式
+export const lookupText = (text, enabled = true, cls = '') => !enabled ? esc(text) : wordTokens(text).map((part) => part.word
+  ? `<button class="lookup-token${cls ? ` ${cls}` : ''}" type="button" data-lookup-word="${esc(part.word)}" aria-label="查詢 ${esc(part.text)}">${esc(part.text)}</button>`
   : esc(part.text)).join('');
 
 const chips = (list) => `<p class="chips">${list.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</p>`;

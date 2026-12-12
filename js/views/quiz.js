@@ -1,10 +1,10 @@
 // 測驗頁：選模式 → 作答 → 看結果；另外有錯題本
 //   答錯的字自動標記「不熟」，並把整題存進錯題本；在錯題本重做答對就移除
-import { getWord, getSettings, updateSettings, updateWord, subscribe } from '../store.js';
+import { getWord, getWords, getSettings, updateSettings, updateWord, subscribe } from '../store.js';
 import { esc, toast, confirmAction } from '../ui.js';
 import { speak, canSpeak, speakerIcon, resolveAccent, accentLabel } from '../speech.js';
 import { hasApiKey, onRateWait } from '../llm.js';
-import { checkMode, buildSimpleQuiz, firstMeaning, shuffle, BLANK, SENTENCE_MODES } from '../quiz.js?v=forms-1';
+import { checkMode, buildSimpleQuiz, firstMeaning, maskWord, shuffle, BLANK, SENTENCE_MODES } from '../quiz.js?v=forms-1';
 import { preparePart5, pickPart5Targets } from '../part5.js?v=part5-fast-1';
 import { scheduleTopUp, stockStatus } from '../ai-stock.js';
 import { prepareForms, loadFormsBank, loadedFormsBank } from '../forms-quiz.js?v=review-fixes-1';
@@ -17,6 +17,9 @@ import {questionEnabled, reportQuestion, questionReports} from '../question-repo
 import { recordQuiz } from '../log.js';
 import { hardWords, wordsInQuizScope } from '../hard-words.js';
 import { scopedWords } from '../store.js';
+import { lookupText } from '../cardview.js?v=dictionary-scale-1';
+import { glossSlot, translationSlot, translateSlot, fillAnswers } from '../answer-help.js';
+import { wordForMeaning } from '../answer-text.js';
 import { setScopeHTML, bindSetScope } from '../set-ui.js?v=dictionary-scale-1';
 
 const MODE_INFO = {
@@ -38,6 +41,30 @@ const LETTERS = ['A', 'B', 'C', 'D'];
 // 題號：AI 還在出後面的題目時，總數後面加「＋」
 const progressText = (s) => `<strong>${Math.min(s.index + 1, s.questions.length)}</strong> / ${s.questions.length}${s.pending ? '<span class="quiz-pending" title="AI 還在出後面的題目">＋出題中</span>' : ''}`;
 const nextLabel = (s) => (s.index + 1 < s.questions.length ? '下一題 →' : s.pending ? '下一題（出題中）→' : '看結果');
+
+// ---------- 顯示答案後的說明（作答前一律不用，避免先給提示） ----------
+// 選項在另一種語言的說法：英文選項 → 中文意思；聽力的中文選項 → 是哪個英文字
+function optionHelp(q, i, wrap = false) {
+  if (q.mode !== 'listen') return glossSlot(q.options[i], { wrap });
+  const en = i === q.answerIndex ? q.word : wordForMeaning(q.options[i], getWords(), firstMeaning, getWord(q.wordId)?.pos);
+  if (!en) return '';
+  return `<span class="gloss" lang="en">${wrap ? '（' : ''}${lookupText(en)}${wrap ? '）' : ''}</span>`;
+}
+const optionText = (q, i) => (q.mode === 'listen' ? esc(q.options[i]) : lookupText(q.options[i]));
+// 結果頁與錯題本的一行文字：選項＋意思
+const optionLine = (q, i) => (q.options[i] === undefined ? '' : optionText(q, i) + optionHelp(q, i, true));
+
+// 答案揭曉後改顯示沒有遮住的英文解釋；字卡內容改過、對不上題目時用題目原文
+function fullDefinition(q) {
+  const word = getWord(q.wordId);
+  const en = word?.en?.trim();
+  return en && maskWord(en, word.word) === q.prompt ? en : q.prompt;
+}
+// 句子填空：答案和其他字排在同一層，點字時才認得出跨空格的片語
+const filledSentence = (q) => {
+  const [before, ...after] = q.prompt.split(BLANK);
+  return `${lookupText(before)}${after.length ? lookupText(q.options[q.answerIndex], true, 'blank filled') + lookupText(after.join(BLANK)) : ''}`;
+};
 
 // 頁面狀態（切換頁面回來還在）
 const state = { view: 'home', session: null, loading: null, error: null };
@@ -339,14 +366,15 @@ export function renderQuiz(root) {
       prompt = `<p class="q-hint">選出符合這個意思的英文單字</p>
         <div class="q-zh">${q.prompt.split('\n').map((l) => `<p>${esc(l)}</p>`).join('')}</div>`;
     } else if (q.mode === 'en2word') {
-      prompt = `<p class="q-hint">選出符合這個英文解釋的單字</p><p class="q-en">${esc(q.prompt)}</p>`;
+      prompt = `<p class="q-hint">選出符合這個英文解釋的單字</p>${answered
+        ? `<div data-tr-group><p class="q-en" lang="en">${lookupText(fullDefinition(q))}</p><p class="q-trans">${translationSlot(fullDefinition(q))}${translateSlot}</p></div>`
+        : `<p class="q-en" lang="en">${esc(q.prompt)}</p>`}`;
     } else if (q.mode === 'listen') {
       prompt = `<p class="q-hint">聽發音，選出正確的中文意思</p>
         <button class="listen-btn" type="button" id="play" aria-label="再聽一次">${speakerIcon}<span>${answered ? esc(q.word) : '再聽一次'}</span></button>`;
     } else {
-      const answer = q.options[q.answerIndex];
       const filled = answered
-        ? esc(q.prompt).replace(BLANK, `<mark class="blank filled">${esc(answer)}</mark>`)
+        ? filledSentence(q)
         : esc(q.prompt).replace(BLANK, '<span class="blank">_______</span>');
       prompt = `<p class="q-hint">選出最適合填入空格的答案</p><p class="q-sentence">${filled}</p>`;
     }
@@ -358,8 +386,12 @@ export function renderQuiz(root) {
         else if (i === s.answered) cls = 'is-wrong';
       }
       const label = isSentence(q.mode) ? `(${LETTERS[i]})` : String(i + 1);
-      return `<button class="option ${cls} ${q.mode === 'listen' ? 'option-zh' : 'option-en'}" type="button" data-i="${i}" ${answered ? 'disabled' : ''}>
-        <span class="option-key">${label}</span><span class="option-text">${esc(opt)}</span></button>`;
+      const type = q.mode === 'listen' ? 'option-zh' : 'option-en';
+      // 答案揭曉後不再是按鈕：裡面的字要能個別點來查
+      return answered ? `<div class="option is-answered ${cls} ${type}" data-i="${i}">
+          <span class="option-key">${label}</span><span class="option-body"><span class="option-text">${optionText(q, i)}</span>${optionHelp(q, i)}</span></div>`
+        : `<button class="option ${type}" type="button" data-i="${i}">
+          <span class="option-key">${label}</span><span class="option-text">${esc(opt)}</span></button>`;
     }).join('');
 
     let feedback = '';
@@ -403,7 +435,8 @@ export function renderQuiz(root) {
         <p class="kbd-hint">鍵盤：${isSentence(q.mode) ? 'A–D' : '1–4'} 作答　Enter 下一題${q.mode === 'listen' ? '　P 再聽一次' : ''}</p>
       </section>`;
 
-    root.querySelectorAll('.option').forEach((b) => b.addEventListener('click', () => choose(Number(b.dataset.i))));
+    if (answered) fillAnswers(root);
+    root.querySelectorAll('button.option').forEach((b) => b.addEventListener('click', () => choose(Number(b.dataset.i))));
     root.querySelector('#play')?.addEventListener('click', () => speak(q.word, { accent: q.accent }));
     root.querySelector('#readSentence')?.addEventListener('click', () =>
       speak(q.prompt.replace(BLANK, q.options[q.answerIndex])));
@@ -488,11 +521,12 @@ export function renderQuiz(root) {
             <li class="result-row ${r.correct ? 'ok' : 'bad'}">
               <span class="result-mark" aria-label="${r.correct ? '答對' : '答錯'}">${r.correct ? '✓' : '✗'}</span>
               <span class="result-word">${esc(r.q.word)}</span>
-              <span class="result-detail">${r.correct ? esc(r.q.options[r.q.answerIndex])
-                : `你選「${esc(r.q.options[r.chosen])}」・正確「${esc(r.q.options[r.q.answerIndex])}」`}</span>
+              <span class="result-detail">${r.correct ? optionLine(r.q, r.q.answerIndex)
+                : `你選「${optionLine(r.q, r.chosen)}」・正確「${optionLine(r.q, r.q.answerIndex)}」`}</span>
             </li>`).join('')}
         </ul>
       </section>`;
+    fillAnswers(root);
     root.querySelector('#redoWrong')?.addEventListener('click', () => {
       // 重做時答對，也會從錯題本移除
       const redo = wrong.map((r) => ({ ...reshuffle(r.q), fromMistakes: mistakeKey(r.q) }));
@@ -523,19 +557,23 @@ export function renderQuiz(root) {
           <ul class="mistake-list">
             ${list.map((m) => {
               const q = m.question;
-              const promptText = q.mode === 'listen' ? `🔊 ${q.word}` : q.prompt;
+              const promptHTML = q.mode === 'listen' ? `🔊 ${lookupText(q.word)}` : q.mode === 'zh2en' ? esc(q.prompt)
+                : lookupText(q.mode === 'en2word' ? fullDefinition(q) : q.prompt);
+              const trans = q.mode === 'en2word' ? translationSlot(fullDefinition(q)) : isSentence(q.mode) ? esc(q.extra?.translation || '') : '';
               return `
               <li class="mistake-row" data-key="${esc(m.key)}">
                 <div class="mistake-main">
                   <p class="mistake-meta"><span class="chip">${esc(MODE_INFO[q.mode].title)}</span>${m.count > 1 ? `<span class="mistake-times">錯 ${m.count} 次</span>` : ''}</p>
-                  <p class="mistake-prompt">${esc(promptText)}</p>
-                  <p class="mistake-ans">你選「<span class="bad">${esc(q.options[m.chosen] ?? '')}</span>」・正確「<span class="good">${esc(q.options[q.answerIndex])}</span>」</p>
+                  <p class="mistake-prompt">${promptHTML}</p>
+                  ${trans ? `<p class="mistake-trans">${trans}</p>` : ''}
+                  <p class="mistake-ans">你選「<span class="bad">${optionLine(q, m.chosen)}</span>」・正確「<span class="good">${optionLine(q, q.answerIndex)}</span>」</p>
                 </div>
                 <button class="btn btn-ghost btn-sm" type="button" data-act="remove" aria-label="從錯題本移除">移除</button>
               </li>`;
             }).join('')}
           </ul>` : '<div class="empty-state"><p class="empty-title">沒有錯題</p><p>測驗答錯的題目會自動收進這裡。</p></div>'}
       </section>`;
+    fillAnswers(root);
     root.querySelector('#back').addEventListener('click', () => { state.view = 'home'; draw(); });
     root.querySelector('#redoAll')?.addEventListener('click', () => {
       const questions = shuffle(list).map((m) => ({ ...reshuffle(m.question), fromMistakes: m.key }));
@@ -563,6 +601,9 @@ export function renderQuiz(root) {
       const idx = isSentence(q.mode) ? 'abcd'.indexOf(k) : '1234'.indexOf(k);
       if (idx >= 0 && e.key.length === 1) { e.preventDefault(); choose(idx); return; }
     } else if (e.key === 'Enter' || e.key === 'ArrowRight') {
+      // 用鍵盤移到某個字或按鈕時，Enter 是按下它；滑鼠點過（查完字關閉）後的 Enter 仍是下一題
+      const button = e.target.closest?.('button');
+      if (e.key === 'Enter' && button && button.id !== 'next' && button !== pointed) return;
       e.preventDefault();
       next();
       return;
@@ -570,9 +611,12 @@ export function renderQuiz(root) {
     if (k === 'p' && q.mode === 'listen') speak(q.word, { accent: q.accent });
   }
 
+  let pointed = null;   // 最後一次用滑鼠／手指點的按鈕
+  const onPointed = (e) => { pointed = e.detail > 0 ? e.target.closest('button') : null; };
+  root.addEventListener('click', onPointed);
   draw();
   autoPlay();
   const unsub = subscribe(() => { if (state.view === 'home' || state.view === 'mistakes') draw(); });
   document.addEventListener('keydown', onKey);
-  return () => { alive = false; unsub(); unsubWait?.(); document.removeEventListener('keydown', onKey); };
+  return () => { alive = false; unsub(); unsubWait?.(); document.removeEventListener('keydown', onKey); root.removeEventListener('click', onPointed); };
 }

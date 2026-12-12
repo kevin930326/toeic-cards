@@ -1122,9 +1122,20 @@ code { font-size: 0.9em; padding: 0 4px; border-radius: 4px; background: var(--s
   cursor: pointer;
   transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
 }
-.option:active:not(:disabled) { transform: translateY(1px); }
-.option:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface)); }
-.option:disabled { cursor: default; }
+button.option:active:not(:disabled) { transform: translateY(1px); }
+button.option:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface)); }
+.option.is-answered { cursor: default; box-shadow: none; }
+.option-body { min-width: 0; display: grid; gap: 2px; }
+.option .option-text { min-width: 0; overflow-wrap: anywhere; }
+/* 顯示答案後的中文（或聽力題的英文）說明；還沒查到時不佔位置 */
+.option-body .gloss, .option-body .sentence-zh { font-family: var(--font-ui); font-size: 14px; font-weight: 400; line-height: 1.5; color: var(--ink-soft); }
+.option-zh .gloss { font-family: var(--font-en); font-size: 16px; }
+.option-body > span:empty { display: none; }
+.gloss[data-wrap], .result-detail .gloss, .mistake-ans .gloss { font-weight: 400; color: var(--ink-soft); }
+.q-trans { margin: 10px auto 0; max-width: 40ch; line-height: 1.6; color: var(--ink-soft); }
+.reading-q-zh { margin: -6px 0 10px; color: var(--ink-soft); line-height: 1.6; }
+.mistake-trans { margin: 2px 0 0; font-size: 14px; color: var(--ink-soft); }
+.q-trans:empty, .reading-q-zh:not(:has(.sentence-zh:not(:empty))), .mistake-trans:has(> .sentence-zh:empty) { display: none; }
 .option-key {
   display: grid; place-items: center; flex: none;
   min-width: 28px; height: 28px;
@@ -1143,7 +1154,7 @@ code { font-size: 0.9em; padding: 0 4px; border-radius: 4px; background: var(--s
 .option.is-correct .option-key { background: var(--ok); color: var(--ok-ink); }
 .option.is-wrong { border-color: var(--danger); background: var(--danger-soft); animation: nudge 260ms var(--ease-out); }
 .option.is-wrong .option-key { background: var(--danger); color: var(--danger-ink); }
-.option:disabled:not(.is-correct):not(.is-wrong) { opacity: 0.55; }
+.option.is-answered:not(.is-correct):not(.is-wrong) { background: transparent; }
 
 .feedback { margin-top: 16px; padding: 16px 18px; border-radius: var(--radius); border: 1px solid; animation: rise-in var(--dur-enter) var(--ease-out); }
 .feedback.ok { border-color: color-mix(in srgb, var(--ok) 40%, transparent); background: color-mix(in srgb, var(--ok) 8%, var(--surface)); }
@@ -1579,7 +1590,7 @@ a.exam-empty:hover { border-color: var(--accent); color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; }
   .review-choices, .done-mark, .done-state > *, .feedback, .option.is-wrong, .option.is-correct .option-key, .dialog[open], .question-report-dialog[open], .view.page-enter { animation-name: fade-in !important; animation-duration: 120ms !important; animation-delay: 0s !important; }
-  .btn:not(.input-with-btn .btn):active:not(:disabled), .icon-btn:active:not(:disabled), .option:active:not(:disabled) { transform: none; }
+  .btn:not(.input-with-btn .btn):active:not(:disabled), .icon-btn:active:not(:disabled), button.option:active:not(:disabled) { transform: none; }
   .mode-card:hover:not(.is-disabled) { transform: none; }
 }
 

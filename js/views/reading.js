@@ -14,6 +14,8 @@ import { READING_TYPES, MAX_SAVED, pickReadingWords, sanitizeSaved, readingScore
 import { MIN_WORDS, writeReading, randomReadingType, preparedReading, takePreparedReading } from '../reading-store.js';
 import { beginForeground } from '../ai-prefetch.js';
 import { scheduleTopUp } from '../ai-stock.js';
+import { lookupText } from '../cardview.js?v=dictionary-scale-1';
+import { translationSlot, translateSlot, fillAnswers } from '../answer-help.js';
 
 const STORAGE_KEY = 'toeic-cards:readings';
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -192,15 +194,21 @@ export function renderReading(root) {
           ${r.questions.map((q, i) => {
             const chosen = r.answers[i];
             const answered = chosen !== null;
-            return `<li class="reading-q" data-q="${i}">
-              <p class="reading-q-text" lang="en">${esc(q.question)}</p>
+            // 題目和選項答完才能點字、看翻譯
+            return `<li class="reading-q" data-q="${i}" ${answered ? 'data-tr-group' : ''}>
+              <p class="reading-q-text" lang="en">${lookupText(q.question, answered)}</p>
+              ${answered ? `<p class="reading-q-zh">${translationSlot(q.question, q.questionZh)}</p>` : ''}
               <div class="options reading-options">
-                ${q.options.map((opt, j) => `<button class="option option-sentence ${answered && j === q.answer ? 'is-correct' : ''} ${answered && j === chosen && j !== q.answer ? 'is-wrong' : ''}" type="button" data-o="${j}" ${answered ? 'disabled' : ''}>
-                  <span class="option-key">(${LETTERS[j]})</span><span class="option-text" lang="en">${esc(opt)}</span></button>`).join('')}
+                ${q.options.map((opt, j) => (answered
+                  ? `<div class="option option-sentence is-answered ${j === q.answer ? 'is-correct' : j === chosen ? 'is-wrong' : ''}" data-o="${j}">
+                  <span class="option-key">(${LETTERS[j]})</span><span class="option-body"><span class="option-text" lang="en">${lookupText(opt)}</span>${translationSlot(opt, q.optionsZh?.[j])}</span></div>`
+                  : `<button class="option option-sentence" type="button" data-o="${j}">
+                  <span class="option-key">(${LETTERS[j]})</span><span class="option-text" lang="en">${esc(opt)}</span></button>`)).join('')}
               </div>
               ${answered ? `<div class="feedback ${chosen === q.answer ? 'ok' : 'bad'}" role="status">
                 <p class="fb-head">${chosen === q.answer ? '✓ 答對了！' : `✗ 答錯了，正確答案是 (${LETTERS[q.answer]})`}</p>
                 ${q.explanation ? `<p class="fb-explain">💡 ${esc(q.explanation)}</p>` : ''}
+                ${translateSlot}
               </div>` : ''}
             </li>`;
           }).join('')}
@@ -211,6 +219,7 @@ export function renderReading(root) {
           <button class="btn btn-ghost danger" type="button" id="delete">刪除這篇</button>
         </div>
       </section>`;
+    fillAnswers(root);
     root.querySelector('#back').addEventListener('click', () => { state.view = 'list'; draw(); });
     root.querySelector('#delete').addEventListener('click', () => {
       if (!confirmAction('確定要刪除這篇短文嗎？')) return;
@@ -218,7 +227,7 @@ export function renderReading(root) {
       state.view = 'list';
       draw();
     });
-    root.querySelectorAll('.reading-q').forEach((el) => el.querySelectorAll('.option').forEach((b) => b.addEventListener('click', () => {
+    root.querySelectorAll('.reading-q').forEach((el) => el.querySelectorAll('button.option').forEach((b) => b.addEventListener('click', () => {
       answer(Number(el.dataset.q), Number(b.dataset.o));
     })));
   }

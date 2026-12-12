@@ -53,3 +53,11 @@ node --test tests/unit/meaning-compare.test.mjs
 ```
 
 網站只在畫到單字包字卡時讀取並顯示，不寫進使用者的字卡。
+
+## 英文解釋的中文翻譯
+
+`toeic-1000-en-zh.json` 是單字包 1,000 句英文解釋的翻譯，測驗顯示答案後使用。AI 撰寫，未經教師審核。來源是 `tools/pack-en-translations.txt`；改寫單字包的英文解釋時要一起更新。
+
+```bash
+python tools/build_pack_enzh.py
+```
