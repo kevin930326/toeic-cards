@@ -41,6 +41,7 @@ python tests/test_word_packs.py # 內建多益單字包（不需要 Firebase）
 python tests/test_library_ui.py # 全站查字與單字庫 B 方案介面（不需要 Firebase）
 python tests/test_explore.py    # 單字探索、直接閱讀與複習分工（不需要 Firebase）
 python tests/test_inline_lookup.py # 解釋與例句點字查詢、收藏及複習狀態保護
+python tests/test_phrase_lookup.py # 點字時列出句中片語、變化形、收藏與離線
 python tests/test_library_interactions.py # 1000字互動、星星局部更新與編輯模式
 python tests/test_free_cards.py # 複習選單、自由翻卡與排程／紀錄隔離
 python tests/test_review_order.py # 今日複習順序隨機、不熟的卡不會照固定順序循環

@@ -10,6 +10,7 @@ import { lookupReverse, hasChinese, normalizeChinese } from './dictionary-revers
 import { aiReverseLookup } from './reverse-ai.js';
 import { hasApiKey } from './llm.js';
 import { focusEntryInput } from './input-focus.js';
+import { sentenceTokens, phrasesAround } from './phrases.js';
 
 export function initWordLookup() {
   const dialog = document.createElement('dialog');
@@ -23,10 +24,13 @@ export function initWordLookup() {
       <button class="btn btn-primary" type="submit">查詢</button></form>
     <ul id="lookupSuggestions" class="lookup-suggestions" role="listbox" aria-label="候選單字" hidden></ul>
     <p id="lookupSuggestionStatus" class="hint-text" role="status" hidden></p>
+    <div id="lookupPhrases" class="lookup-phrases" role="group" aria-labelledby="lookupPhrasesLabel" hidden></div>
     <div id="lookupResult" aria-live="polite"><p class="tool-empty">知道怎麼拼，卻想不起意思？<br><span>查中文、聽發音，也能順手收藏。<br>只記得中文？直接輸入「會議」找英文。</span></p></div>`;
   document.body.append(dialog);
   const result = dialog.querySelector('#lookupResult');
   const input = dialog.querySelector('#lookupInput');
+  const phraseRow = dialog.querySelector('#lookupPhrases');
+  let phraseSequence = 0;
   const suggestions = dialog.querySelector('#lookupSuggestions');
   const suggestionStatus = dialog.querySelector('#lookupSuggestionStatus');
   let suggestionSequence = 0;
@@ -85,8 +89,28 @@ export function initWordLookup() {
       suggestionStatus.hidden = !suggestionStatus.textContent;
     }, 150);
   }
+  // 從句子點進來時，列出這句裡包含該字的片語；點了就查片語，也能點回原本的字
+  function clearPhrases() { phraseSequence++; phraseRow.hidden = true; phraseRow.replaceChildren(); }
+  function markPhrase(word) {
+    for (const button of phraseRow.querySelectorAll('[data-phrase]')) button.setAttribute('aria-pressed', String(button.dataset.phrase === word));
+  }
+  async function showPhrases(word, trigger) {
+    clearPhrases();
+    const token = phraseSequence;
+    const context = sentenceTokens(trigger);   // 先讀好：等清單載入時頁面可能重畫
+    const list = await phrasesAround(context, getWords().map((w) => w.word));
+    if (token !== phraseSequence || !dialog.open || !list.length) return;
+    phraseRow.innerHTML = `<p class="eyebrow" id="lookupPhrasesLabel">這句裡的片語</p><div class="lookup-phrase-list">${[word, ...list].map((text) =>
+      `<button type="button" class="lookup-phrase" lang="en" data-phrase="${esc(text)}" aria-pressed="false">${esc(text)}</button>`).join('')}</div>`;
+    phraseRow.hidden = false;
+    markPhrase(normalizeWord(input.value));
+  }
+  phraseRow.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-phrase]');
+    if (button) { input.value = button.dataset.phrase; query(button.dataset.phrase); }
+  });
   input.addEventListener('input', (event) => {
-    stop(); current = null;
+    stop(); clearPhrases(); current = null;
     result.innerHTML = hasChinese(input.value) ? '<p class="tool-empty">點選英文單字，或按「查詢」列出全部候選。</p>'
       : '<p class="tool-empty">選擇候選單字，或輸入完整拼字後按「查詢」。</p>';
     if (!event.isComposing) scheduleSuggestions();
@@ -121,9 +145,10 @@ export function initWordLookup() {
     if (document.querySelector('dialog[open]')) return;
     returnTrigger = trigger;
     clearSuggestions();
+    clearPhrases();
     dialog.showModal();
     focusEntryInput(input, { select: true });
-    if (word) { input.value = word; query(word); }
+    if (word) { input.value = word; query(word); if (trigger) showPhrases(word, trigger); }
   }
   function render() {
     if (!current) return;
@@ -266,6 +291,7 @@ export function initWordLookup() {
     stop();
     const token = sequence;
     const word = normalizeWord(value);
+    markPhrase(word);
     current = null; viewingCard = false; manual = { pos: '', zh: '', en: '' };
     if (!/^[a-zà-öø-ÿ]+(?:[-' ][a-zà-öø-ÿ]+)*$/i.test(word) || word.length > 80) {
       result.innerHTML = '<p class="set-error" role="alert">請輸入一個英文單字或片語。</p>'; return;
@@ -301,6 +327,7 @@ export function initWordLookup() {
   dialog.addEventListener('close', () => { if (!dialog.open) afterClose(); });
   function afterClose() {
     clearSuggestions();
+    clearPhrases();
     stop();
     if (!returnTrigger) return;
     const trigger = returnTrigger.isConnected ? returnTrigger : [...document.querySelectorAll('[data-lookup-word]')].find((el) => el.dataset.lookupWord === returnTrigger.dataset.lookupWord);

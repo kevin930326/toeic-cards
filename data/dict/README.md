@@ -47,3 +47,14 @@ node --test tests/unit/dictionary-reverse.test.mjs
 ```
 
 索引重產發布時應更換 `reverse-v1` 目錄、`js/dictionary-reverse.js` 路徑與 Service Worker 的 `toeic-reverse-v1` 快取名稱。
+
+## 句中片語清單
+
+`phrases-v1.json`（約 352 KiB）讓點字查詢認得句子裡的片語：`phrases` 是換行分隔的片語，`forms` 是變化形→原形。只存拼字，中文仍查 `extended-v1`。篩選規則見 `tools/build_phrases.py`，人工排除的項目在 `tools/phrase-exclude.txt`；另有自行撰寫的 `js/phrase-extra.js` 補充多益常用片語。
+
+```bash
+python tools/build_phrases.py data/raw/ecdict.csv data/dict
+node --test tests/unit/phrases.test.mjs
+```
+
+清單重產發布時應更換檔名版本與 `js/phrases.js` 的路徑，否則已快取的裝置仍會用舊檔。

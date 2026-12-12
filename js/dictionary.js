@@ -5,6 +5,7 @@
 import { getWord, getWords, updateWord, updateWords, normalizeWord } from './store.js';
 import { hasApiKey } from './llm.js';
 import { EXTRA_ENTRIES } from './dictionary-extra.js';
+import { PHRASE_ENTRIES } from './phrase-extra.js';
 import { createJsonCache, dictionaryShard, FORM_LABELS, inflectionMeaning } from './dictionary-data.js';
 
 async function fetchJson(path) {
@@ -34,7 +35,8 @@ export async function lookupLocal(word) {
 export async function lookupLocalResult(word) {
   const w = normalizeWord(word);
   if (!w) return { entry: null, status: 'notfound' };
-  let e = Object.hasOwn(EXTRA_ENTRIES, w) ? EXTRA_ENTRIES[w] : null;
+  let e = Object.hasOwn(EXTRA_ENTRIES, w) ? EXTRA_ENTRIES[w]
+    : Object.hasOwn(PHRASE_ENTRIES, w) ? PHRASE_ENTRIES[w] : null;
   const chunk = e ? null : await loadChunk(chunkKey(w));
   if (!e && chunk && Object.hasOwn(chunk, w)) e = chunk[w];
   let extended;
