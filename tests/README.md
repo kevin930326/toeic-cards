@@ -41,6 +41,7 @@ python tests/test_explore.py    # 單字探索、直接閱讀與複習分工（�
 python tests/test_inline_lookup.py # 解釋與例句點字查詢、收藏及複習狀態保護
 python tests/test_library_interactions.py # 1000字互動、星星局部更新與編輯模式
 python tests/test_free_cards.py # 複習選單、自由翻卡與排程／紀錄隔離
+python tests/test_review_order.py # 今日複習順序隨機、不熟的卡不會照固定順序循環
 python tests/test_tour_overlap.py # 額外視窗暫停／恢復，手機空白複習不重疊
 python tests/test_tour_keyboard.py # 手機導覽焦點、鍵盤可見區域模擬、捲動定位與按鈕可見性
 python tests/test_bulk_delete.py # 單筆／批次刪除視窗、跨頁全選、同步刪除紀錄與取消

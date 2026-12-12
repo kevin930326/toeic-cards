@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  grade, buildQueue, countToday, dayStart, dayKey, previewIntervals, formatInterval,
+  grade, againPosition, buildQueue, reconcileQueue, countToday, dayStart, dayKey, previewIntervals, formatInterval,
   DAY, MINUTE, LEARNING_STEP, DEFAULT_EASE, MIN_EASE,
 } from '../../js/srs.js';
+import { mulberry32 } from '../../js/quiz.js';
 
 // 2026-10-14 15:00（本地時間）
 const NOW = new Date(2026, 9, 14, 15, 0, 0).getTime();
@@ -70,7 +71,7 @@ test('不會改到原本的物件', () => {
 
 const word = (id, srs, createdAt = 0) => ({ id, srs, createdAt });
 
-test('複習清單：到期的舊字優先（越早到期越前面），再補新字（越早加入越前面），新字有上限', () => {
+test('複習清單：挑出到期的舊字，再補新字（越早加入越先挑），新字有上限', () => {
   const words = [
     word('new-late', null, 300),
     word('due-2', { due: NOW - 1000 }),
@@ -79,9 +80,9 @@ test('複習清單：到期的舊字優先（越早到期越前面），再補�
     word('due-1', { due: NOW - 5000 }),
     word('new-mid', null, 200),
   ];
-  assert.deepEqual(buildQueue(words, NOW, 2), ['due-1', 'due-2', 'new-early', 'new-mid']);
-  assert.deepEqual(buildQueue(words, NOW, 0), ['due-1', 'due-2']);
-  assert.deepEqual(buildQueue(words, NOW, -5), ['due-1', 'due-2']);
+  assert.deepEqual(buildQueue(words, NOW, 2).sort(), ['due-1', 'due-2', 'new-early', 'new-mid']);
+  assert.deepEqual(buildQueue(words, NOW, 0).sort(), ['due-1', 'due-2']);
+  assert.deepEqual(buildQueue(words, NOW, -5).sort(), ['due-1', 'due-2']);
   assert.deepEqual(countToday(words, NOW, 2), { due: 2, fresh: 2, total: 4 });
 });
 
@@ -109,4 +110,52 @@ test('佇列和同步資料對齊：別處複習過的拿掉、新到期的補�
   // 再對一次沒有變化
   const again = reconcileQueue(r.queue, r.known, words, NOW);
   assert.equal(again.removed + again.added, 0);
+});
+
+test('到期的字、新字各自打亂，但仍先舊後新，新字照加入順序挑', () => {
+  const due = Array.from({ length: 8 }, (_, i) => ({ id: `d${i}`, createdAt: i, srs: { due: NOW - 1000 + i } }));
+  const fresh = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, createdAt: 100 + i }));
+  const orders = new Set();
+  for (let seed = 1; seed <= 20; seed++) {
+    const q = buildQueue([...due, ...fresh], NOW, 5, mulberry32(seed));
+    assert.deepEqual(q.slice(0, 8).sort(), due.map((w) => w.id));
+    assert.deepEqual(q.slice(8).sort(), ['n0', 'n1', 'n2', 'n3', 'n4']);
+    orders.add(q.join());
+  }
+  assert.ok(orders.size > 15);
+});
+
+test('不熟的字插回的位置：隔 5～9 張，剩下不多時在後半段，不會馬上又出現', () => {
+  const range = (n) => {
+    const rng = mulberry32(n + 1);
+    const got = new Set(Array.from({ length: 500 }, () => againPosition(n, rng)));
+    return [Math.min(...got), Math.max(...got)];
+  };
+  assert.deepEqual(range(30), [5, 9]);
+  assert.deepEqual(range(6), [3, 6]);
+  assert.deepEqual(range(3), [2, 3]);
+  assert.deepEqual(range(1), [1, 1]);
+  assert.deepEqual(range(0), [0, 0]);
+});
+
+test('連續一直答「不熟」時，不會照同樣順序循環', () => {
+  const rng = mulberry32(7);
+  const queue = Array.from({ length: 20 }, (_, i) => i);
+  const next = new Map();   // 每張卡後面接過哪些卡
+  let prev = null;
+  for (let i = 0; i < 200; i++) {
+    const id = queue.shift();
+    assert.notEqual(id, prev);
+    if (prev !== null) next.set(prev, (next.get(prev) || new Set()).add(id));
+    queue.splice(againPosition(queue.length, rng), 0, id);
+    prev = id;
+  }
+  for (const [id, followers] of next) if (id < 5) assert.ok(followers.size >= 3, `${id} 後面總是 ${[...followers]}`);
+});
+
+test('10 分鐘後補回佇列的字也會打亂', () => {
+  const words = Array.from({ length: 8 }, (_, i) => ({ id: `w${i}`, srs: { due: NOW - 1000 + i, last: 1 } }));
+  const orders = new Set();
+  for (let seed = 1; seed <= 20; seed++) orders.add(reconcileQueue([], new Map(), words, NOW, mulberry32(seed)).queue.join());
+  assert.ok(orders.size > 15);
 });

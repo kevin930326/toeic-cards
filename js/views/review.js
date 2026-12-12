@@ -8,7 +8,7 @@ import { setCardFlipped, handleCardTap, flashcardHTML, modeToggleHTML, swipeLabe
 import { createCardLookupMode } from '../card-lookup-mode.js';
 import { attachSwipe, flyOut } from '../swipe.js?v=swipe-isolation-1';
 import {
-  grade, buildQueue, reconcileQueue, previewIntervals, formatInterval, isNew, dayKey, dayStart, DAY, MASTERED_DAYS,
+  grade, againPosition, buildQueue, reconcileQueue, previewIntervals, formatInterval, isNew, dayKey, dayStart, DAY, MASTERED_DAYS,
 } from '../srs.js';
 import { recordReview, learnedToday, getDay, todayProgress, getLog, currentGoal, onLogTotals } from '../log.js';
 import { streak } from '../stats.js?v=stats-progress-1';
@@ -23,8 +23,6 @@ function examLine() {
   const days = daysUntilExam(getSettings().examDate);
   return days !== null && days > 0 ? `<span class="exam-countdown">距離多益還有 <strong>${days}</strong> 天</span>` : '';
 }
-
-const AGAIN_GAP = 3;   // 答「不熟」的字，在這一輪中隔 3 張後再出現
 
 // 這一輪複習的狀態（切換頁面回來還在；過了一天會重建）
 let session = null;
@@ -257,7 +255,7 @@ export function renderReview(root) {
 
     session.known.set(w.id, srs.last);   // 這台裝置自己評分的，不算「別處複習過」
     session.queue.shift();
-    if (rating === 'again') session.queue.splice(Math.min(AGAIN_GAP, session.queue.length), 0, w.id);
+    if (rating === 'again') session.queue.splice(againPosition(session.queue.length), 0, w.id);
     session.flipped = false;
     recordReview(rating, wasNew, now, 1, repeat);
     busy = false;

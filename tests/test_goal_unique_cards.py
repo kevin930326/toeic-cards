@@ -1,4 +1,4 @@
-from onboarding_helpers import existing_user
+from onboarding_helpers import existing_user, keep_review_order
 """每日目標：同一張卡當天只算一次（按「不熟」後又出現、再評分不重複加）。"""
 import os, sys
 from playwright.sync_api import sync_playwright
@@ -45,6 +45,7 @@ with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     ctx = browser.new_context(viewport={'width': 1000, 'height': 900}, service_workers='block')
     existing_user(ctx)
+    keep_review_order(ctx)
     ctx.add_init_script('window.__toeicFirebaseConfig = null; if (window.speechSynthesis) speechSynthesis.speak = () => {};')
     ctx.route('https://api.dictionaryapi.dev/**', lambda r: r.fulfill(status=404, body='{}'))
     ctx.route('https://generativelanguage.googleapis.com/**', lambda r: r.fulfill(status=403, body='{}'))

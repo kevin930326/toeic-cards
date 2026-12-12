@@ -7,3 +7,9 @@ def existing_user(context_or_page):
 
     # 背景先備題會自己送 AI 請求，會打亂其他測試的請求計數；預設關掉，由 test_part5_fast.py 專門驗證。
     context_or_page.add_init_script("window.__toeicAiPrefetchOff = true;")
+
+
+def keep_review_order(context_or_page):
+    """今日複習會打亂順序。要靠「下一張是哪張」來驗證別的功能時，固定亂數讓順序和原本一樣
+    （打亂本身由 test_review_order.py 驗證）。"""
+    context_or_page.add_init_script("Math.random = () => 0.999999;")
