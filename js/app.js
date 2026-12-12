@@ -4,6 +4,7 @@ import {initStorageNotice} from './storage-notice.js';
 import { getWords, getSettings, updateSettings, subscribe } from './store.js';
 import { renderReview, reviewBadgeCount } from './views/review.js?v=exam-1';
 import { renderFreeCards } from './views/free-cards.js?v=dictionary-scale-1';
+import { renderHardWords } from './views/hard-words.js';
 import { renderCards } from './views/cards.js?v=perf-1';
 import { renderQuiz } from './views/quiz.js?v=ai-stock-1';
 import { initAiStock } from './ai-stock.js';
@@ -29,6 +30,7 @@ import { initWordLookup } from './word-lookup.js?v=tour-overlap-1';
 const routes = {
   review: renderReview,
   free: renderFreeCards,
+  hard: renderHardWords,
   cards: renderCards,
   quiz: renderQuiz,
   reading: renderReading,
@@ -62,7 +64,7 @@ function render(animate = false) {
     if (a.dataset.route === name) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
-  document.getElementById('reviewNav').classList.toggle('active', name === 'review' || name === 'free');
+  document.getElementById('reviewNav').classList.toggle('active', ['review', 'free', 'hard'].includes(name));
   for (const link of document.querySelectorAll('#reviewChoices a')) {
     if (link.hash === `#/${name}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');

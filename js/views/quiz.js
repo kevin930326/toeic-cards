@@ -15,6 +15,7 @@ import { getMistakes, archivedMistakeCount, addMistake, removeMistake, mistakeKe
 import {currentSavedQuestion} from '../question-policy.js';
 import {questionEnabled, reportQuestion, questionReports} from '../question-reports.js';
 import { recordQuiz } from '../log.js';
+import { hardWords, wordsInQuizScope } from '../hard-words.js';
 import { scopedWords } from '../store.js';
 import { setScopeHTML, bindSetScope } from '../set-ui.js?v=dictionary-scale-1';
 
@@ -43,8 +44,7 @@ const state = { view: 'home', session: null, loading: null, error: null };
 let controller = null;
 
 function targetsForScope() {
-  const all = scopedWords();
-  return getSettings().quizScope === 'unfamiliar' ? all.filter((w) => w.unfamiliar) : all;
+  return wordsInQuizScope(scopedWords(), getSettings().quizScope);
 }
 
 // 選項重新打亂（錯題重做時用，避免背答案位置）
@@ -123,8 +123,9 @@ export function renderQuiz(root) {
           <div class="setting-row wrap">
             <span class="setting-label">範圍</span>
             <div class="segmented" role="radiogroup" aria-label="範圍">
-              <label class="seg"><input type="radio" name="scope" value="all" ${s.quizScope !== 'unfamiliar' ? 'checked' : ''}><span>全部 ${all.length}</span></label>
+              <label class="seg"><input type="radio" name="scope" value="all" ${['unfamiliar', 'hard'].includes(s.quizScope) ? '' : 'checked'}><span>全部 ${all.length}</span></label>
               <label class="seg"><input type="radio" name="scope" value="unfamiliar" ${s.quizScope === 'unfamiliar' ? 'checked' : ''}><span>不熟 ${unfamiliar}</span></label>
+              <label class="seg"><input type="radio" name="scope" value="hard" ${s.quizScope === 'hard' ? 'checked' : ''}><span>常忘 ${hardWords(all).length}</span></label>
             </div>
           </div>
           <div class="setting-row wrap">

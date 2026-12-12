@@ -16,6 +16,7 @@ import { onLookupStatus } from '../dictionary.js?v=dictionary-scale-1';
 import { onGenerateStatus } from '../generate.js?v=dictionary-scale-1';
 import { scopedWords, activeSetId } from '../store.js';
 import { setScopeHTML, bindSetScope } from '../set-ui.js?v=dictionary-scale-1';
+import { hardWords } from '../hard-words.js';
 import { daysUntilExam } from '../exam-plan.js';
 
 // 有設定考試日期時，在今日複習的說明後面加上倒數
@@ -187,6 +188,7 @@ export function renderReview(root) {
     const dueTomorrow = words.filter((w) => w.srs && w.srs.due < tomorrowEnd).length;
     const newLeft = words.filter(isNew).length;
 
+    const hardCount = hardWords(words).length;
     let body;
     if (!words.length) {
       body = `<p class="empty-title">${activeSetId().includes(',') ? '這些單字集還沒有字卡' : activeSetId() ? '這個單字集還沒有字卡' : '還沒有任何字卡'}</p>
@@ -202,7 +204,7 @@ export function renderReview(root) {
         <div class="done-actions">
           ${newLeft ? `<button class="btn btn-primary" id="more" type="button">再學 ${Math.min(10, newLeft)} 個新字</button>` : ''}
           ${session.history.length ? '<button class="btn btn-ghost" id="undo" type="button">↶ 復原上一張</button>' : ''}
-          <a class="btn btn-outline" href="#/free">自由翻卡</a><a class="btn btn-ghost" href="#/cards">探索單字</a>
+          ${hardCount ? `<a class="btn btn-outline" href="#/hard">常忘的字 ${hardCount}</a>` : ''}<a class="btn btn-outline" href="#/free">自由翻卡</a><a class="btn btn-ghost" href="#/cards">探索單字</a>
         </div>`;
     }
     root.innerHTML = `<section class="page">${setScopeHTML()}<div class="empty-state done-state">${body}</div></section>`;

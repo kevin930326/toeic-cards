@@ -12,6 +12,7 @@ import { generateStatus } from './generate.js?v=dictionary-scale-1';
 import { foregroundBusy, backgroundBusy, budgetLeft, runBackground } from './ai-prefetch.js';
 import { part5StockNeed, fillPart5, hasUnusedPart5 } from './part5.js?v=part5-fast-1';
 import { formsStockNeed, fillForms, formsStockReady } from './forms-quiz.js?v=review-fixes-1';
+import { wordsInQuizScope } from './hard-words.js';
 import { readingStockNeed, fillReading, preparedReading } from './reading-store.js';
 
 export const STOCK_MULTIPLIER = 3;
@@ -21,10 +22,10 @@ const RETRY_DELAY = 60000;   // 現在不方便（前景在出題、正在生成
 const CHANGE_DELAY = 120000; // 單字或設定改變後多久再檢查（避免一直重算）
 const ERROR_PAUSE = 30 * 60000;
 
-// 和測驗頁相同的範圍：目前單字集＋全部／不熟
+// 和測驗頁相同的範圍：目前單字集＋全部／不熟／常忘
 function quizScope() {
   const all = scopedWords();
-  return { all, targets: getSettings().quizScope === 'unfamiliar' ? all.filter((w) => w.unfamiliar) : all };
+  return { all, targets: wordsInQuizScope(all, getSettings().quizScope) };
 }
 export const stockGoal = () => (Number(getSettings().quizCount) || 10) * STOCK_MULTIPLIER;
 
