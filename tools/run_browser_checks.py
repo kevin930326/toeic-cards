@@ -5,6 +5,10 @@ from functools import partial
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 class Quiet(SimpleHTTPRequestHandler):
+    # HTTP/1.1 讓瀏覽器重複使用連線。預設的 HTTP/1.0 每個檔案開一條新連線，連跑多組測試會用完
+    # Windows 的暫時連接埠（ERR_ADDRESS_IN_USE），隨機有模組載入失敗、整頁空白。
+    protocol_version='HTTP/1.1'
+    disable_nagle_algorithm=True
     def log_message(self,*args):pass
 server=ThreadingHTTPServer(('127.0.0.1',8123),partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()

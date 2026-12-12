@@ -68,6 +68,10 @@ with sync_playwright() as p:
     a.goto(URL)
     seed(a, WORDS_A, LOG_A, [MISTAKE], {'theme': 'dark', 'dailyGoal': 10, 'accent': 'en-GB'}, key=KEY)
     a.goto(URL + '#/settings')
+    a.locator('#syncPanelSection[open]').wait_for()
+    # 等兩個畫面更新，讓瀏覽器把預設展開區塊的 toggle 事件送完
+    a.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r))))")
+    check(store(a, 'settingsSections') is None, '只是打開設定頁，不會把預設的展開狀態存成使用者偏好')
     a.reload()
     a.wait_for_load_state('networkidle')
     now_text = a.locator('.backup-now').inner_text()

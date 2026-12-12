@@ -17,7 +17,9 @@ pip install playwright
 playwright install chromium
 
 # 在專案根目錄開一個本機伺服器（另一個終端機）
-python -m http.server 8123 --bind 127.0.0.1
+# 一定要加 --protocol HTTP/1.1：預設的 HTTP/1.0 每個檔案開一條新連線，連跑多組測試會用完
+# Windows 的暫時連接埠，隨機出現空白頁（ERR_ADDRESS_IN_USE）。
+python -m http.server 8123 --bind 127.0.0.1 --protocol HTTP/1.1
 
 # 執行測試
 node --test "tests/unit/*.test.mjs"   # 單元測試（純函式，不需要瀏覽器和伺服器）

@@ -282,23 +282,31 @@ export function initWordLookup() {
     render();
   }
   dialog.querySelector('#lookupForm').addEventListener('submit', (event) => { event.preventDefault(); query(input.value); });
-  dialog.querySelector('[data-close]').addEventListener('click', () => dialog.close());
+  dialog.querySelector('[data-close]').addEventListener('click', closeLookup);
   dialog.addEventListener('keydown', (event) => {
     if (event.isComposing || composing) return;
     if (event.key === 'Escape') {
       event.preventDefault(); event.stopPropagation();
       if (!suggestions.hidden || !suggestionStatus.hidden) clearSuggestions();
-      else dialog.close();
+      else closeLookup();
     }
   });
-  dialog.addEventListener('close', () => {
+  // 瀏覽器的 close 事件是稍後才觸發。收尾與還原焦點要在關閉當下做完，
+  // 否則會搶走使用者剛移到別處的焦點，或中斷馬上又開啟的下一次查詢。
+  function closeLookup() {
+    dialog.close();
+    afterClose();
+  }
+  // 其他關閉方式（例如手機返回鍵）仍靠 close 事件收尾；事件到達前已經又開啟時不處理。
+  dialog.addEventListener('close', () => { if (!dialog.open) afterClose(); });
+  function afterClose() {
     clearSuggestions();
     stop();
     if (!returnTrigger) return;
     const trigger = returnTrigger.isConnected ? returnTrigger : [...document.querySelectorAll('[data-lookup-word]')].find((el) => el.dataset.lookupWord === returnTrigger.dataset.lookupWord);
     trigger?.focus({ preventScroll: true });
     returnTrigger = null;
-  });
+  }
   document.getElementById('openLookup').addEventListener('click', () => open());
   document.addEventListener('toeic:lookup-word', (event) => {
     if (typeof event.detail?.word === 'string') open(event.detail.word, event.detail.trigger);

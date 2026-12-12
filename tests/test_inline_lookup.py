@@ -71,6 +71,23 @@ with sync_playwright() as p:
     expect(pg.locator('#lookupInput')).to_have_value('certain')
     pg.press('#lookupInput','Escape')
     check('is-flipped' in pg.locator('#card').get_attribute('class'),'鍵盤Enter點字查詢不會翻回正面')
+    # 瀏覽器的 close 事件較晚觸發：關閉後馬上移動焦點或再查另一個字，都不能被上一次的收尾蓋掉。
+    quick="""async (reopen)=>{
+      const token=(w)=>document.querySelector(`.card-back [data-lookup-word=${w}]`);
+      const dialog=document.querySelector('#lookupDialog');
+      token('manager').click();
+      const closed=new Promise(r=>dialog.addEventListener('close',r,{once:true}));
+      dialog.querySelector('[data-close]').click();
+      if(reopen) token('certain').click(); else token('certain').focus();
+      await closed; await new Promise(r=>setTimeout(r));
+      return document.activeElement.dataset.lookupWord||document.activeElement.id;
+    }"""
+    check(pg.evaluate(quick,False)=='certain','關閉查詢後立刻移到別的字，焦點不會被拉回原本的字')
+    check(pg.evaluate(quick,True)=='lookupInput','關閉後立刻查另一個字，焦點留在新的查詢')
+    expect(pg.locator('#lookupResult h3')).to_have_text('certain')
+    check(True,'關閉後立刻查另一個字，結果正常顯示')
+    pg.press('#lookupInput','Escape')
+    check(pg.locator(':focus').get_attribute('data-lookup-word')=='certain','再次關閉後回到後來查的字')
     pg.goto(URL+'#/cards')
     pg.locator('.explore-item').filter(has_text='appointment').click()
     pg.locator('.back-en [data-lookup-word=arrangement]').click()
