@@ -69,7 +69,7 @@ with sync_playwright() as p:
     pg.goto(URL + '#/stats')
     pg.wait_for_selector('#examDays')
     card = pg.locator('#examCard').inner_text()
-    check(pg.locator('#examDays').inner_text() == '30' and '40 個新字沒學' in card, f'倒數 30 天、還有 40 個新字：{card!r}')
+    check(pg.locator('#examDays').inner_text() == '30' and '40 個新字沒學' in card and pg.locator('#examStarted').inner_text() == '10', f'倒數 30 天、已學 10 個、還有 40 個新字：{card!r}')
     check(pg.locator('#examSuggested').inner_text() == '2' and '考前一週學完' in card and '跟得上' in card,
           '超過 14 天：建議值讓新字在考前一週學完（40 ÷ 23 ≈ 2），目前 20 個跟得上')
     check(pg.locator('#applyPlan').count() == 0, '跟得上進度時不建議調低（不顯示套用按鈕）')

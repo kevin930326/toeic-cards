@@ -21,7 +21,8 @@ const fmtExam = (d) => d.replaceAll('-', '/');
 
 // 考試倒數卡片
 function examCardHTML(s) {
-  const plan = examPlan({ examDate: s.examDate, words: scopedWords(), newPerDay: s.newPerDay });
+  const scoped = scopedWords();
+  const plan = examPlan({ examDate: s.examDate, words: scoped, newPerDay: s.newPerDay });
   if (!plan) {
     return `<a class="panel exam-card exam-empty" href="#/settings">設定多益考試日期，看倒數天數和每天建議的新字數 ›</a>`;
   }
@@ -37,7 +38,7 @@ function examCardHTML(s) {
   }
   return `<div class="panel exam-card" id="examCard">
     ${head}
-    <p>「${esc(scopeName())}」還有 <strong>${plan.newLeft}</strong> 個新字沒學。</p>
+    <p>「${esc(scopeName())}」已學 <strong id="examStarted">${scoped.length - plan.newLeft}</strong> 個，還有 <strong>${plan.newLeft}</strong> 個新字沒學。</p>
     ${plan.capped
       ? `<p class="exam-behind">如期完成需每天學 ${plan.requiredPerDay} 個新字，超過每日建議上限 <strong id="examSuggested">${plan.suggested}</strong> 個；按上限學仍來不及，請評估縮小範圍或調整準備時間。</p>`
       : `<p>建議每天學 <strong id="examSuggested">${plan.suggested}</strong> 個新字${plan.reviewWeek ? '，考前一週學完，最後一週專心複習' : '，考前學完'}。</p>`}
@@ -69,6 +70,7 @@ export function renderStats(root) {
     const st = streak(log, now, goal);
     const best = Math.max(longestStreak(log, goal), st.days);
     const m = masteryBuckets(words);
+    const started = words.length - m.new;   // 已學過＝複習時評過分（學習中＋熟悉中＋長期熟記）
     const unfamiliar = words.filter((w) => w.unfamiliar).length;
 
     if (!words.length && !Object.keys(log).length) {
@@ -105,9 +107,9 @@ export function renderStats(root) {
             </div>
           </div>
           <div class="kpi kpi-total">
-            <p class="kpi-label">單字總數</p>
-            <p class="kpi-value" id="kpiWords">${words.length}</p>
-            <p class="kpi-sub">不熟 ${unfamiliar} 個</p>
+            <p class="kpi-label">已學過</p>
+            <p class="kpi-value" id="kpiStarted">${started}</p>
+            <p class="kpi-sub">共 <span id="kpiWords">${words.length}</span> 個・${pct(started, words.length)}%・不熟 ${unfamiliar} 個</p>
           </div>
           <div class="kpi">
             <p class="kpi-label">學習中</p>

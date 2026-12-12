@@ -80,7 +80,7 @@ with sync_playwright() as p:
     check(page.locator('#streakDays').inner_text() == '3', f"連續學習 3 天（{page.locator('#streakDays').inner_text()}）")
     hero = page.locator('.kpi-hero').inner_text()
     check('打卡成功' in hero and '最長 5 天' in hero and '今日 15 / 3 題' in hero.replace('\n', ' '), f'今日已打卡、最長紀錄 5 天：{hero!r}')
-    check(page.locator('#kpiWords').inner_text() == '7', '單字總數 7')
+    check(page.locator('#kpiStarted').inner_text() == '5' and '71%' in page.locator('.kpi:has(#kpiStarted)').inner_text(), '已學過 5 個（不含 2 個新字），佔 71%'); check(page.locator('#kpiWords').inner_text() == '7', '單字總數 7')
     check('不熟 2 個' in page.locator('.kpi').nth(1).inner_text(), '不熟 2 個')
     check(page.locator('#kpiLearning').inner_text() == '2', '學習中只計算已複習且間隔少於7天的2字，不包含新字或熟悉中字')
     mastered=page.locator('.kpi:has(#kpiMastered)').inner_text()
