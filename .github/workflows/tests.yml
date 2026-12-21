@@ -3,6 +3,10 @@ on:
   push:
     branches: [main]
   pull_request:
+# main 一次只跑一個，避免較舊的版本比較慢跑完，反而蓋掉新版；PR 各跑各的
+concurrency:
+  group: regression-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
@@ -23,6 +27,13 @@ jobs:
           java-version: '21'
       - name: Syntax, unit and release consistency
         run: python tools/run_checks.py
+      # 測試前先整理好要上線的檔案，確保發布的就是這次測試的版本
+      - name: Collect site files
+        run: python tools/build_site.py "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/site
+          include-hidden-files: true
       - name: Install test tools
         run: |
           pip install playwright==1.64.0 pillow==12.3.0
@@ -38,3 +49,18 @@ jobs:
           path: |
             tests/screenshots/
             *-debug.log
+  # 上面全部通過才會更新網站；任何一項失敗，網站維持原本的版本
+  deploy:
+    needs: regression
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
