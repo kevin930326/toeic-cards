@@ -159,28 +159,35 @@ function mergePatch(w, card) {
   return patch;
 }
 
-// 送出一批字；回傳 { ok: [id], missing: [id] }
-async function runBatch(ids, signal) {
+// 一批最多送幾次請求：回應讀不出來時會拆小重送，避免全部都失敗時一直消耗額度
+const MAX_REQUESTS_PER_BATCH = 10;
+// 這些錯誤和單字內容無關，整個佇列要停下來
+const STOP_KINDS = ['aborted', 'key', 'model', 'quota', 'network'];
+
+// 送出一批字，結果記在 out：{ ok: [id], failed: [{ id, message }], requests }
+// 某一部分失敗不影響已經成功的部分；只有 STOP_KINDS 會往外丟（out 仍保留已完成的）
+async function runBatch(ids, signal, out) {
   const words = ids.map((id) => getWord(id)).filter(Boolean);
-  if (!words.length) return { ok: [], missing: [] };
+  if (!words.length) return;
   let result;
   try {
+    out.requests++;
     result = await generateJSON({ prompt: buildPrompt(words.map((w) => w.word)), schema: SCHEMA, signal });
   } catch (err) {
-    // 回應被截斷：把這批拆成兩半重送
-    if (err.kind === 'parse' && words.length > 1) {
+    if (STOP_KINDS.includes(err.kind)) throw err;
+    // 回應被截斷或被擋下：拆成兩半重送，找出有問題的字，其他字照常完成
+    if (err.kind === 'parse' && words.length > 1 && out.requests + 2 <= MAX_REQUESTS_PER_BATCH) {
       const half = Math.ceil(words.length / 2);
-      const a = await runBatch(ids.slice(0, half), signal);
-      const b = await runBatch(ids.slice(half), signal);
-      return { ok: [...a.ok, ...b.ok], missing: [...a.missing, ...b.missing] };
+      await runBatch(ids.slice(0, half), signal, out);
+      await runBatch(ids.slice(half), signal, out);
+    } else {
+      out.failed.push(...words.map((w) => ({ id: w.id, message: err.message || String(err) })));
     }
-    throw err;
+    return;
   }
   const items = Array.isArray(result.data?.words) ? result.data.words : [];
   const byWord = new Map(items.map((it) => [str(it?.word).toLowerCase(), it]));
   const patches = [];
-  const ok = [];
-  const missing = [];
   words.forEach((w, i) => {
     // 先用字對應；對不到就用順序對應（LLM 偶爾會改大小寫或加標點）
     let item = byWord.get(w.word);
@@ -190,19 +197,19 @@ async function runBatch(ids, signal) {
     if (!cur) return;
     if (card && (card.zh || card.en)) {
       patches.push([w.id, mergePatch(cur, card)]);
-      ok.push(w.id);
+      out.ok.push(w.id);
     } else {
-      missing.push(w.id);
+      out.failed.push({ id: w.id, message: 'Gemini 沒有回傳這個字的資料' });
     }
   });
   updateWords(patches);
-  return { ok, missing };
 }
 
-function markFailed(ids, message) {
-  updateWords(ids.map((id) => [id, { llm: { status: 'failed', at: Date.now(), error: message } }]));
+function markFailed(failed) {
+  if (!failed.length) return;
+  updateWords(failed.map(({ id, message }) => [id, { llm: { status: 'failed', at: Date.now(), error: message } }]));
   // AI 失敗的字，改用免費字典補英文解釋，卡片才不會一直空白
-  enqueueLookup(ids);
+  enqueueLookup(failed.map((f) => f.id));
 }
 
 export function enqueueGenerate(ids) {
@@ -270,31 +277,29 @@ async function run() {
     first = false;
     status.current = batch.length;
     emit();
+    const out = { ok: [], failed: [], requests: 0 };
+    let stop = null;
     try {
-      const { ok, missing } = await runBatch(batch, controller.signal);
-      status.done += ok.length;
-      if (missing.length) {
-        markFailed(missing, 'Gemini 沒有回傳這個字的資料');
-        status.failed += missing.length;
-      }
+      await runBatch(batch, controller.signal, out);
     } catch (err) {
       const e = err instanceof LlmError ? err : new LlmError('server', err.message || String(err));
-      if (e.kind === 'aborted') {
-        batch.forEach((id) => inQueue.delete(id));
-        status.error = { kind: 'aborted', message: '已停止生成' };
-        clearQueue();
-        break;
+      if (STOP_KINDS.includes(e.kind)) stop = e;
+      else {
+        // 意外錯誤：只把還沒有結果的字標為失敗
+        const settled = new Set([...out.ok, ...out.failed.map((f) => f.id)]);
+        out.failed.push(...batch.filter((id) => !settled.has(id)).map((id) => ({ id, message: e.message })));
       }
-      // 金鑰、模型、額度、網路問題：整個佇列停下來（剩下的字不算失敗，修好或連上網路後可再生成）
-      if (e.kind === 'key' || e.kind === 'model' || e.kind === 'quota' || e.kind === 'network') {
-        batch.forEach((id) => inQueue.delete(id));
-        status.error = { kind: e.kind, message: e.message, detail: e.detail };
-        clearQueue();
-        break;
-      }
-      // 其他錯誤（伺服器、格式）：這批標為失敗，繼續下一批
-      markFailed(batch, e.message);
-      status.failed += batch.length;
+    }
+    status.done += out.ok.length;
+    status.failed += out.failed.length;
+    markFailed(out.failed);
+    if (stop) {
+      // 金鑰、模型、額度、網路問題或使用者停止：整個佇列停下來（剩下的字不算失敗，之後可再生成）
+      batch.forEach((id) => inQueue.delete(id));
+      status.error = stop.kind === 'aborted' ? { kind: 'aborted', message: '已停止生成' }
+        : { kind: stop.kind, message: stop.message, detail: stop.detail };
+      clearQueue();
+      break;
     }
     batch.forEach((id) => inQueue.delete(id));
     status.current = 0;

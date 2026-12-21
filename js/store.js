@@ -3,6 +3,7 @@ import { randomId } from './device-id.js';
 import {stampWord,versionCeiling,birthClock,clockToken,mergeTabWords} from './word-versions.js';
 // 資料儲存：所有單字和設定都存在瀏覽器的 localStorage
 import { normalizeWord } from './parse.js';
+import { readWordList } from './salvage.js';
 import { normalizeSetName, sanitizeSets, mergeSets, filterSetWords, scopeIds, UNFILED } from './word-sets.js?v=dictionary-scale-1';
 
 const WORDS_KEY = 'toeic-cards:words';
@@ -51,8 +52,32 @@ function writeText(key, text) {
   }
 }
 
-let words = readJSON(WORDS_KEY, []);
+// ---- 字卡資料損壞 ----
+// 讀不出來時不能當成「沒有字卡」，否則下次存檔就把原資料蓋掉。
+//   能讀的卡片逐張救回；原文另存一份讓使用者下載；登入的人下次同步會重新下載全部單字
+const DAMAGED_KEY = 'toeic-cards:wordsDamaged';
+export const REPULL_KEY = 'toeic-cards:repull';
 let savedText = profileStorage.getItem(WORDS_KEY);   // 這個分頁上次看到的存檔內容，用來發現別的分頁存過
+const loaded = readWordList(savedText);
+let damagedText = profileStorage.getItem(DAMAGED_KEY) || '';
+if (loaded.damaged) keepDamagedCopy(savedText);
+let words = loaded.words;
+
+function keepDamagedCopy(text) {
+  damagedText = text;
+  const save = () => { profileStorage.setItem(DAMAGED_KEY, text); profileStorage.setItem(REPULL_KEY, 'true'); };
+  try { save(); } catch {
+    // 空間放不下兩份：改成搬移，搬不成就放回原位
+    try { profileStorage.removeItem(WORDS_KEY); save(); savedText = null; } catch {
+      try { profileStorage.setItem(WORDS_KEY, text); } catch { /* 記憶體裡還有，提示使用者下載 */ }
+    }
+  }
+}
+export function damagedWords() { return damagedText; }
+export function discardDamagedWords() {
+  profileStorage.removeItem(DAMAGED_KEY);
+  damagedText = '';
+}
 const revisionActor=randomId();
 let revisionCounter=Math.max(0,...words.map(versionCeiling),...Object.values(readJSON('toeic-cards:deleted',{})));
 function nextRevision(known=0) {revisionCounter=Math.max(revisionCounter,known)+1;return revisionCounter;}
@@ -83,6 +108,7 @@ function emit({ external = false } = {}) {
 const SAVE_DELAY = 50;
 let saveTimer = null;
 let wordsDirty = false;
+if (loaded.damaged) { wordsDirty = true; saveTimer = setTimeout(flushWords, SAVE_DELAY); }   // 把救回的卡片存成完整的格式
 
 export function flushWords() {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }

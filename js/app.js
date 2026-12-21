@@ -1,7 +1,7 @@
 import { profileStorage } from './profile-storage.js';
 import {initStorageNotice} from './storage-notice.js';
 // 主程式：依網址的 #/xxx 切換頁面
-import { getWords, getSettings, updateSettings, subscribe } from './store.js';
+import { getWords, getSettings, updateSettings, subscribe, damagedWords } from './store.js';
 import { renderReview, reviewBadgeCount } from './views/review.js?v=exam-1';
 import { renderFreeCards } from './views/free-cards.js?v=dictionary-scale-1';
 import { renderHardWords } from './views/hard-words.js';
@@ -126,7 +126,8 @@ function updateBadge() {
 }
 subscribe(updateBadge);
 // 單字被刪掉時，錯題本裡相關的題目也一起清掉
-subscribe(() => pruneMistakes(getWords().map((w) => w.id)));
+// （字卡資料損壞、還沒處理完時先不清，那些字可能會從備份或雲端補回來）
+subscribe(() => { if (!damagedWords()) pruneMistakes(getWords().map((w) => w.id)); });
 
 // 達成每日目標時跳出慶祝訊息（每天只跳一次；復原到目標以下再達標也不會重複）
 const CELEBRATED_KEY = 'toeic-cards:celebrated';

@@ -23,7 +23,8 @@ const MAX_PER_WORD = 3;
 
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-const savedQuestions = (w) => (w.part5 || []).filter(currentSavedQuestion);
+// 被使用者停用的題目不算存題，否則這個字會一直被當成「有題目」而不再出新題
+const savedQuestions = (w) => (w.part5 || []).filter((q) => currentSavedQuestion(q) && questionEnabled(part5Question(w, q)));
 export function cachedCount(word) {
   return savedQuestions(word).length;
 }
@@ -98,9 +99,7 @@ function takeQuestions(words, fresh, now = Date.now()) {
     const saved = w ? savedQuestions(w) : [];
     if (!saved.length) continue;
     const q = fresh ? saved[saved.length - 1] : [...saved].sort((a, b) => (a.usedAt || 0) - (b.usedAt || 0))[0];
-    const question = part5Question(w, q);
-    if (!questionEnabled(question)) continue;
-    questions.push(question);
+    questions.push(part5Question(w, q));
     patches.push([w.id, { part5: saved.map((x) => (x.id === q.id ? { ...x, usedAt: now } : x)) }]);
   }
   updateWords(patches);

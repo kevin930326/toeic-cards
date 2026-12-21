@@ -12,6 +12,7 @@ import { onGenerateStatus } from '../generate.js?v=dictionary-scale-1';
 export function renderFreeCards(root) {
   let currentId = null, flipped = false, filter = 'all', random = false;
   let order = [], scope = activeSetId(), detachSwipe, disposed = false;
+  let stale = false;  // 滑卡途中資料變了，等這次滑動結束再重畫
   const lookupMode = createCardLookupMode();
   function deck() {
     const words = scopedWords().filter(w => filter !== 'unfamiliar' || w.unfamiliar);
@@ -31,8 +32,14 @@ export function renderFreeCards(root) {
     lookupMode.reset();
     flipped = false; draw();
   }
+  // 背景更新時：滑卡途中先不換掉卡片，等滑動結束再重畫
+  function refresh() {
+    if (detachSwipe?.isActive()) { stale = true; return; }
+    draw();
+  }
   function draw() {
     if (disposed) return;
+    stale = false;
     const focus = root.contains(document.activeElement) ? document.activeElement.id : '';
     detachSwipe?.();
     const words = deck();
@@ -74,7 +81,8 @@ export function renderFreeCards(root) {
       for (const radio of root.querySelectorAll('[name=mode]')) radio.addEventListener('change', () => updateSettings({ cardMode: radio.value }));
       const tap = target => handleCardTap(target, w, flip);
       root.querySelector('#card').addEventListener('click', e => { e.stopPropagation(); tap(e.target); });
-      detachSwipe = attachSwipe(root.querySelector('#freeSwipe'), { onTap: tap, onSwipe: dir => go(dir === 'left' ? 1 : -1) });
+      detachSwipe = attachSwipe(root.querySelector('#freeSwipe'), { onTap: tap, onSwipe: dir => go(dir === 'left' ? 1 : -1),
+        onIdle: () => { if (stale) refresh(); } });
       root.querySelector('#freePrev').addEventListener('click', () => go(-1));
       root.querySelector('#freeNext').addEventListener('click', () => go(1));
       root.querySelector('#freeMark').addEventListener('click', () => toggleUnfamiliar(w.id));
@@ -88,7 +96,7 @@ export function renderFreeCards(root) {
     else if (e.key.toLowerCase() === 'p') { const w = deck().find(w => w.id === currentId); if (w) speak(w.word); }
   }
   draw();
-  const unsubs = [subscribe(draw), onLookupStatus(draw), onGenerateStatus(draw)];
+  const unsubs = [subscribe(refresh), onLookupStatus(refresh), onGenerateStatus(refresh)];
   document.addEventListener('keydown', onKey);
   return () => { disposed = true; detachSwipe?.(); unsubs.forEach(fn => fn()); document.removeEventListener('keydown', onKey); };
 }

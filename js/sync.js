@@ -7,7 +7,7 @@ import { firebaseConfig } from './firebase-config.js';
 import {
   getWords, replaceWords, getTombstones, setTombstones, getSettings, updateSettings, getDefaultSettings,
   settingsUpdatedAt, setSettingsUpdatedAt, subscribe,
-  getSetRecords, mergeSetRecords, flushWords, getTombRevisions, setTombRevisions,
+  getSetRecords, mergeSetRecords, flushWords, getTombRevisions, setTombRevisions, REPULL_KEY,
 } from './store.js';
 import { profileStorage, pendingProfileWrites, profileOwner, profileIsCurrent, pinProfileLayout, hasGuestData, readProfile, writeProfile, activateProfile } from './profile-storage.js';
 import { mergeBackup, parseBackup, buildBackup,sanitizeMistakes } from './backup.js';
@@ -227,26 +227,37 @@ function cleanUrl() {
 export async function initSync() {
   if (!syncConfigured()) return;
   const looksLikeLink = /[?&]oobCode=/.test(location.search) && /[?&]mode=signIn/.test(location.search);
-  // 之前登入過、或用登入連結打開網站，才載入 Firebase（沒用同步的人不會多下載任何東西）
-  if (ls.get(ACTIVE_KEY, '') || looksLikeLink) {
+  let retry = false;   // 連線途中恢復網路：這次失敗後馬上再試一次
+  const connect = async () => {
+    retry = false;
     try {
       if (looksLikeLink) await handleEmailLinkLanding();
       else await ensureRemote();
     } catch (err) {
-      emit({ status: 'error', error: friendlyError(err) });
+      emit({ status: navigator.onLine ? 'error' : 'offline', error: navigator.onLine ? friendlyError(err) : '' });
+      if (retry) await connect();
     }
-  }
-  subscribe(schedulePush);
-  onLogChange(schedulePush);
+  };
+  // 之前登入過、或用登入連結打開網站，才載入 Firebase（沒用同步的人不會多下載任何東西）
+  const wanted = () => !!ls.get(ACTIVE_KEY, '') || looksLikeLink;
+  // 打開網站時離線、Firebase 沒載入成功：連上網路或切回來時再試一次
+  const resume = () => {
+    if (state.user) syncNow();
+    else if (remotePromise && !state.remote) retry = true;
+    else if (!state.remote && wanted()) connect();
+  };
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && state.user && Date.now() - lastFocusSync > FOCUS_THROTTLE) {
+    if (document.visibilityState === 'visible' && Date.now() - lastFocusSync > FOCUS_THROTTLE) {
       lastFocusSync = Date.now();
-      syncNow();
+      resume();
     }
   });
-  window.addEventListener('online', () => { if (state.user) syncNow(); });
+  window.addEventListener('online', resume);
   window.addEventListener('toeic:storage-recovered',()=>{if(state.user)syncNow();});
   window.addEventListener('offline', () => { if (state.user) emit({ status: 'offline' }); });
+  if (wanted()) await connect();
+  subscribe(schedulePush);
+  onLogChange(schedulePush);
 }
 
 function schedulePush({ external = false } = {}) {
@@ -371,10 +382,11 @@ async function doSync() {
   try {
     const st = loadState(uid);
     const restoring = !!profileStorage.getItem('toeic-cards:restoreIntent');
+    const repull = !!profileStorage.getItem(REPULL_KEY);   // 本機字卡損壞過：重新下載全部單字
 
     // 1. 拉下雲端有變動的單字，套用到本機
     //    （套用和寫入之間沒有任何等待，不會蓋掉同步途中使用者做的修改，見 decisions #31）
-    const { docs, maxSyncedAt } = await remote.pullWords(uid, restoring ? 0 : st.lastPullAt);
+    const { docs, maxSyncedAt } = await remote.pullWords(uid, restoring || repull ? 0 : st.lastPullAt);
     check();
     if (restoring) {
       const now = Math.max(Date.now(),...docs.map(d=>(Number(d.updatedAt)||0)+1),...getWords().map(w=>w.updatedAt+1));
@@ -402,6 +414,7 @@ async function doSync() {
     }
     if(!flushWords()) throw new Error('同步資料尚未存到本機；請匯出備份、釋放空間後再同步。');
     saveState(uid,st);
+    if (repull) profileStorage.removeItem(REPULL_KEY);
 
     // 2. 上傳本機有變更的單字和刪除紀錄
     const pending = pendingChanges(getWords(), getTombstones(), st.pushed,getTombRevisions());
