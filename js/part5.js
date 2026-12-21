@@ -1,5 +1,4 @@
 import {currentSavedQuestion} from './question-policy.js';
-import {reviewGenerated} from './question-review.js';
 import {questionEnabled} from './question-reports.js';
 // 多益 Part 5 句子填空：用 Gemini 出題，題目存在單字上重複使用
 //
@@ -13,15 +12,9 @@ import {questionEnabled} from './question-reports.js';
 //   - 第一批只出 5 題，出好就先開考，其餘邊考邊補（onQuestions）
 //   - ai-stock.js 會在背景把「還沒考過的題目」補到題數的 3 倍（part5StockNeed／fillPart5）
 import { getWord, updateWords } from './store.js';
-import { generateJSON, LlmError } from './llm.js';
+import { BATCH_SIZE, generateQuestions, generateInBatches, takeSaved } from './ai-questions.js';
 import { beginForeground } from './ai-prefetch.js';
 import { buildPart5Prompt, PART5_SCHEMA, normalizePart5, pickDistractors, part5Question, pickTargets, pickInTiers, checkMode } from './quiz.js?v=forms-1';
-
-const FIRST_BATCH_SIZE = 5;
-export const BATCH_SIZE = 10;
-const MAX_PER_WORD = 3;
-
-const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 // 被使用者停用的題目不算存題，否則這個字會一直被當成「有題目」而不再出新題
 const savedQuestions = (w) => (w.part5 || []).filter((q) => currentSavedQuestion(q) && questionEnabled(part5Question(w, q)));
@@ -30,14 +23,6 @@ export function cachedCount(word) {
 }
 // 有還沒考過的存題（背景備好、或上次出了沒用到）
 export const hasUnusedPart5 = (w) => savedQuestions(w).some((q) => !q.usedAt);
-
-// 第一批小一點，其餘每批 10 個字
-export function splitBatches(list, first = FIRST_BATCH_SIZE, size = BATCH_SIZE) {
-  const out = [];
-  if (list.length) out.push(list.slice(0, first));
-  for (let i = first; i < list.length; i += size) out.push(list.slice(i, i + size));
-  return out;
-}
 
 // 這次要考哪些字：
 //   1. 有還沒考過的存題、或不熟而且有存題 → 馬上能考
@@ -53,8 +38,7 @@ export function pickPart5Targets(targets, count, { fresh = false, rng = Math.ran
   ], rng);
 }
 
-// 一批字：出題 → 覆核，兩次請求；回傳 { ok: 成功存題的字 id, rejected: 被格式檢查或覆核刷掉的題數 }
-//   onPhase('generate' | 'review')：讓畫面顯示目前在哪個階段
+// 一批字：出題 → 覆核 → 存檔（流程見 ai-questions.js）；挑不到三個錯誤選項的字不出題
 async function generateBatch(batch, pool, signal, onPhase) {
   const items = batch.map((w) => ({
     word: w,
@@ -62,32 +46,9 @@ async function generateBatch(batch, pool, signal, onPhase) {
     distractors: pickDistractors(w, pool, 3).map((d) => d.word),
   })).filter((it) => it.distractors.length === 3);
   if (!items.length) return { ok: [], rejected: 0 };
-
-  onPhase?.('generate');
-  const { data } = await generateJSON({
-    prompt: buildPart5Prompt(items),
-    schema: PART5_SCHEMA,
-    signal,
-    temperature: 0.8,   // 高一點，每次出的句子比較不一樣
+  return generateQuestions(items.map((it) => it.word), {
+    field: 'part5', prompt: buildPart5Prompt(items), schema: PART5_SCHEMA, normalize: (raw) => normalizePart5(raw), signal, onPhase,
   });
-  const list = Array.isArray(data?.questions) ? data.questions : [];
-  const byTarget = new Map(list.map((q) => [String(q?.target || '').trim().toLowerCase(), q]));
-  const normalized = items.map((it,i)=>normalizePart5(byTarget.get(it.target.toLowerCase()) || (list.length===items.length ? list[i] : null)));
-  onPhase?.('review');
-  const approved = await reviewGenerated(normalized.filter(Boolean),signal);
-  const now = Date.now();
-  const patches = [];
-  const ok = [];
-  items.forEach((it, i) => {
-    const q = approved.get(normalized[i]);
-    const w = getWord(it.word.id);
-    if (!q || !w) return;
-    const saved = [...(w.part5 || []), { id: newId(), ...q, at: now, usedAt: 0 }].slice(-MAX_PER_WORD);
-    patches.push([w.id, { part5: saved }]);
-    ok.push(w.id);
-  });
-  updateWords(patches);
-  return { ok, rejected: items.length - ok.length };
 }
 
 // 從存題挑一題給這次測驗，並記下使用時間：出新題目時用最新的，否則用最久沒考過的
@@ -96,11 +57,10 @@ function takeQuestions(words, fresh, now = Date.now()) {
   const patches = [];
   for (const t of words) {
     const w = getWord(t.id);
-    const saved = w ? savedQuestions(w) : [];
-    if (!saved.length) continue;
-    const q = fresh ? saved[saved.length - 1] : [...saved].sort((a, b) => (a.usedAt || 0) - (b.usedAt || 0))[0];
-    questions.push(part5Question(w, q));
-    patches.push([w.id, { part5: saved.map((x) => (x.id === q.id ? { ...x, usedAt: now } : x)) }]);
+    const taken = w && takeSaved(savedQuestions(w), fresh, now);
+    if (!taken) continue;
+    questions.push(part5Question(w, taken.question));
+    patches.push([w.id, { part5: taken.used }]);
   }
   updateWords(patches);
   return questions;
@@ -120,33 +80,14 @@ export async function preparePart5(targets, pool, { fresh = false, signal, onPro
     const emit = (qs) => { if (qs.length) { all.push(...qs); onQuestions?.(qs); } };
     emit(takeQuestions(targets.filter((w) => !need.includes(w)), false));
 
-    const batches = splitBatches(need);
-    const failed = [];
-    let rejected = 0;
-    let done = 0;
-    const progress = (extra) => onProgress?.({ done, total: need.length, batches: batches.length, ...extra });
-    progress({ batch: 0, phase: 'generate' });
-    for (const [n, batch] of batches.entries()) {
-      let ok = [];
-      try {
-        const r = await generateBatch(batch, pool, signal, (phase) => progress({ batch: n + 1, phase }));
-        ok = r.ok;
-        rejected += r.rejected;
-      } catch (err) {
-        if (err instanceof LlmError && ['key', 'model', 'quota', 'aborted'].includes(err.kind)) {
-          if (!all.length || err.kind === 'aborted') throw err;
-          // 已經有題目在考了：停止補題，但不要把考到一半的測驗打斷
-          batches.slice(n).flat().forEach((w) => failed.push(w.id));
-          return { questions: all, failed, rejected, error: err.message };
-        }
-        console.warn('Part 5 出題失敗', err);   // 這一批失敗，其他批繼續
-      }
-      batch.forEach((w) => { if (!ok.includes(w.id)) failed.push(w.id); });
-      done += batch.length;
-      progress({ batch: n + 1, phase: 'done' });
-      emit(takeQuestions(batch.filter((w) => ok.includes(w.id)), fresh));
-    }
-    return { questions: all, failed, rejected };
+    const result = await generateInBatches(need, {
+      label: 'Part 5 ',
+      generate: (batch, onPhase) => generateBatch(batch, pool, signal, onPhase),
+      onReady: (words) => emit(takeQuestions(words, fresh)),
+      hasQuestions: () => all.length > 0,
+      onProgress,
+    });
+    return { questions: all, ...result };
   } finally {
     end();
   }

@@ -1,6 +1,5 @@
 import {currentSavedQuestion} from './question-policy.js';
 import {questionEnabled} from './question-reports.js';
-import {reviewGenerated} from './question-review.js';
 // 詞性變化題：四個選項是同一個字的不同形式（approve／approval／approving／approved），多益 Part 5 最常考的題型
 //
 // 每個字的題目來源（依序）：
@@ -12,18 +11,15 @@ import {reviewGenerated} from './question-review.js';
 // 和 Part 5 一樣不讓使用者乾等：馬上能考的字排前面、第一批 AI 只出 5 題就開考、其餘邊考邊補；
 // ai-stock.js 會在背景替「自己加的字」先備題（formsStockNeed／fillForms）。
 import { getWord, updateWords } from './store.js';
-import { generateJSON, LlmError, hasApiKey } from './llm.js';
+import { LlmError, hasApiKey } from './llm.js';
 import { beginForeground } from './ai-prefetch.js';
-import { splitBatches, BATCH_SIZE } from './part5.js?v=part5-fast-1';
+import { BATCH_SIZE, generateQuestions, generateInBatches, takeSaved } from './ai-questions.js';
 import { normalizeWord } from './parse.js';
 import { buildFormsPrompt, FORMS_SCHEMA, normalizeFormQ, formsQuestion, parseFormsBank, pickTargets, pickInTiers } from './quiz.js?v=forms-1';
 
 export const FORMS_BANK_URL = new URL('../data/packs/toeic-1000-forms.json?v=quality-2', import.meta.url);
-const MAX_PER_WORD = 3;
 let bankPromise = null;
 let loadedBank = null;   // 已經載入的題庫（測驗首頁用來判斷哪些字有內建題目）
-
-const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export function loadFormsBank() {
   if (!bankPromise) {
@@ -47,32 +43,12 @@ export function loadedFormsBank() {
   return loadedBank;
 }
 
-// 一批字：出題 → 覆核，兩次請求；回傳 { ok: 成功存題的字 id, rejected: 被刷掉的題數 }
-async function generateBatch(batch, signal, onPhase) {
-  onPhase?.('generate');
-  const { data } = await generateJSON({
-    prompt: buildFormsPrompt(batch.map((w) => w.word)),
-    schema: FORMS_SCHEMA,
-    signal,
-    temperature: 0.8,
+// 一批字：出題 → 覆核 → 存檔（流程見 ai-questions.js）
+function generateBatch(batch, signal, onPhase) {
+  return generateQuestions(batch, {
+    field: 'formQs', prompt: buildFormsPrompt(batch.map((w) => w.word)), schema: FORMS_SCHEMA,
+    normalize: (raw, w) => normalizeFormQ(raw, w.word), signal, onPhase,
   });
-  const list = Array.isArray(data?.questions) ? data.questions : [];
-  const byTarget = new Map(list.map((q) => [normalizeWord(q?.target), q]));
-  const normalized=batch.map((it,i)=>normalizeFormQ(byTarget.get(normalizeWord(it.word)) || (list.length===batch.length ? list[i] : null),it.word));
-  onPhase?.('review');
-  const approved=await reviewGenerated(normalized.filter(Boolean),signal);
-  const now = Date.now();
-  const patches = [];
-  const ok = [];
-  batch.forEach((it, i) => {
-    const q = approved.get(normalized[i]);
-    const w = getWord(it.id);
-    if (!q || !w) return;
-    patches.push([w.id, { formQs: [...(w.formQs || []), { id: newId(), ...q, at: now, usedAt: 0 }].slice(-MAX_PER_WORD) }]);
-    ok.push(w.id);
-  });
-  updateWords(patches);
-  return { ok, rejected: batch.length - ok.length };
 }
 
 // 每個字的題目來源判斷（bank 是載入好的題庫 Map）
@@ -131,11 +107,10 @@ export async function prepareForms(targets, count, { fresh = false, signal, onPr
           questions.push(formsQuestion(w, builtin[Math.floor(Math.random() * builtin.length)]));
           continue;
         }
-        const saved = savedOf(w);
-        if (!saved.length) continue;
-        const q = newest ? saved[saved.length - 1] : [...saved].sort((a, b) => (a.usedAt || 0) - (b.usedAt || 0))[0];
-        questions.push(formsQuestion(w, q));
-        patches.push([w.id, { formQs: saved.map((x) => (x.id === q.id ? { ...x, usedAt: now } : x)) }]);
+        const taken = takeSaved(savedOf(w), newest, now);
+        if (!taken) continue;
+        questions.push(formsQuestion(w, taken.question));
+        patches.push([w.id, { formQs: taken.used }]);
       }
       updateWords(patches);
       const ok = questions.filter(questionEnabled);
@@ -143,33 +118,14 @@ export async function prepareForms(targets, count, { fresh = false, signal, onPr
     };
     emit(picked.filter((w) => !need.includes(w)), false);
 
-    const batches = splitBatches(need);
-    const failed = [];
-    let rejected = 0;
-    let done = 0;
-    const progress = (extra) => onProgress?.({ done, total: need.length, batches: batches.length, ...extra });
-    progress({ batch: 0, phase: 'generate' });
-    const result = (extra) => ({ questions: all, failed, skipped, bankUnavailable: !!bankError, rejected, ...extra });
-    for (const [n, batch] of batches.entries()) {
-      let ok = [];
-      try {
-        const r = await generateBatch(batch, signal, (phase) => progress({ batch: n + 1, phase }));
-        ok = r.ok;
-        rejected += r.rejected;
-      } catch (err) {
-        if (err instanceof LlmError && ['key', 'model', 'quota', 'aborted'].includes(err.kind)) {
-          if (!all.length || err.kind === 'aborted') throw err;
-          batches.slice(n).flat().forEach((w) => failed.push(w.id));
-          return result({ error: err.message });
-        }
-        console.warn('詞性變化出題失敗', err);   // 這一批失敗，其他批繼續
-      }
-      batch.forEach((w) => { if (!ok.includes(w.id)) failed.push(w.id); });
-      done += batch.length;
-      progress({ batch: n + 1, phase: 'done' });
-      emit(batch.filter((w) => ok.includes(w.id)), useFresh);
-    }
-    return result();
+    const result = await generateInBatches(need, {
+      label: '詞性變化',
+      generate: (batch, onPhase) => generateBatch(batch, signal, onPhase),
+      onReady: (words) => emit(words, useFresh),
+      hasQuestions: () => all.length > 0,
+      onProgress,
+    });
+    return { questions: all, skipped, bankUnavailable: !!bankError, ...result };
   } finally {
     end();
   }

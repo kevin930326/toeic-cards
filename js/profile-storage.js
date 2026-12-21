@@ -1,4 +1,5 @@
 // 每份本機資料都有歸屬；舊資料原地保留，避免升級時複製整份字庫而超出空間。
+import { packText, packWords, unpackText } from './word-codec.js';
 const OWNER = 'toeic-cards:profileOwner';
 const MIGRATED = 'toeic-cards:profiles-v1';
 export const PROFILE_KEYS = ['words', 'settings', 'wordSets', 'deleted', 'log', 'remoteLogs',
@@ -47,8 +48,19 @@ export const profileStorage = {
   },
   removeItem(key) { check(); raw?.removeItem(profileKey(key));pendingWrites.delete(key); },
 };
+// 這個網站（含這個瀏覽器裡的其他帳號）目前用了多少字元
+export function storageChars() {
+  let total = 0;
+  try {
+    for (let i = 0; i < raw.length; i++) {
+      const key = raw.key(i);
+      if (key.startsWith('toeic-cards:')) total += key.length + raw.getItem(key).length;
+    }
+  } catch { /* 被封鎖時當作 0 */ }
+  return total;
+}
 export function readProfile(uid) {
-  return Object.fromEntries(PROFILE_KEYS.map(k => [k, parse(readRaw(profileKey('toeic-cards:' + k, uid)), null)]));
+  return Object.fromEntries(PROFILE_KEYS.map(k => [k, parse(unpackText(readRaw(profileKey('toeic-cards:' + k, uid))), null)]));
 }
 export function hasGuestData() {
   const g = readProfile('');
@@ -69,7 +81,7 @@ export function writeProfile(uid, values) {
     for (const [k, v] of Object.entries(values)) {
       const key = profileKey('toeic-cards:' + k, uid);
       old.push([key, readRaw(key)]);
-      raw.setItem(key, JSON.stringify(v));
+      raw.setItem(key, k === 'words' ? packWords(v) : k === 'pendingGuest' ? packText(JSON.stringify(v)) : JSON.stringify(v));
     }
   } catch (err) {
     for (const [k, v] of old.reverse()) {

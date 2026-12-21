@@ -1,4 +1,5 @@
 import {flushWords,getWords,damagedWords,discardDamagedWords} from './store.js';
+import {unpackText} from './word-codec.js';
 import {confirmAction} from './ui.js';
 import {pendingProfileWrites,retryProfileWrites,profileIsCurrent} from './profile-storage.js';
 import {currentData} from './restore-data.js';
@@ -13,7 +14,7 @@ function showDamagedNotice() {
   const notice=document.createElement('aside');notice.className='storage-notice pwa-note';notice.id='damagedNotice';notice.setAttribute('role','alert');
   notice.innerHTML=`<strong>有些字卡資料損壞，讀不出來</strong><p>目前保留了能讀到的 ${getWords().length} 個字。有登入的話，同步時會從雲端補回；沒有登入可以到「設定」匯入以前的備份，選「合併」。原始資料另外留了一份，可以先下載保存。</p><div class="backup-actions"><button class="btn btn-primary" type="button" id="downloadDamaged">下載原始資料</button><a class="btn btn-outline" href="#/settings">前往設定</a><button class="btn btn-ghost" type="button" id="discardDamaged">已處理好，刪除原始資料</button></div>`;
   document.querySelector('main').before(notice);
-  notice.querySelector('#downloadDamaged').addEventListener('click',()=>download(damagedWords(),'toeic-cards-damaged-words.txt'));
+  notice.querySelector('#downloadDamaged').addEventListener('click',()=>download(unpackText(damagedWords()),'toeic-cards-damaged-words.txt'));
   notice.querySelector('#discardDamaged').addEventListener('click',()=>{
     if(!confirmAction('確定要刪除損壞的原始資料嗎？刪除後就不能再下載。目前的字卡不受影響。'))return;
     discardDamagedWords();notice.remove();

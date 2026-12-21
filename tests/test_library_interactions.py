@@ -2,6 +2,7 @@ from onboarding_helpers import existing_user
 """1000 字單字庫：互動效能、局部更新與編輯模式。隔離資料，不使用正式帳號。"""
 import os,sys,json
 from pathlib import Path
+from storage_helpers import expose_saved_words
 from playwright.sync_api import sync_playwright,expect
 
 URL=os.environ.get('BASE_URL','http://127.0.0.1:8123/')
@@ -16,6 +17,7 @@ with sync_playwright() as p:
     ctx=b.new_context(viewport={'width':1100,'height':900},service_workers='block')
     existing_user(ctx)
     ctx.add_init_script('window.__toeicFirebaseConfig=null;')
+    expose_saved_words(ctx)
     ctx.route('https://fonts.googleapis.com/**',lambda r:r.fulfill(status=200,content_type='text/css',body=''))
     ctx.route('https://api.dictionaryapi.dev/**',lambda r:r.fulfill(status=404,body='{}'))
     ctx.route('https://generativelanguage.googleapis.com/**',lambda r:r.fulfill(status=403,body='{}'))
@@ -43,7 +45,7 @@ with sync_playwright() as p:
     check(times['sameRow'],'點星星保留原列節點，不重建全部1000列')
     check(pg.locator('.word-row').count()==100,'只建立100列，搜尋與批次範圍仍為1000字')
     check(pg.evaluate('''async()=>{const s=await import('/js/store.js');const w=s.getWords()[0];
-      return w.unfamiliar && !w.srs && JSON.parse(localStorage.getItem('toeic-cards:words'))[0].unfamiliar;}'''), '星星立即寫入本機儲存，且不改動複習排程')
+      return w.unfamiliar && !w.srs && window.savedWords()[0].unfamiliar;}'''), '星星立即寫入本機儲存，且不改動複習排程')
     check(not pg.locator('[data-act=edit]').first.is_visible() and not pg.locator('[data-act=delete]').first.is_visible(),'預設隱藏編輯與刪除按鈕')
     check(not pg.locator('.word-select').first.is_visible() and not pg.locator('#bulkTools').is_visible(),'預設也隱藏勾選框與批次工具')
     pg.click('#toggleBulk')

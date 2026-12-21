@@ -1,6 +1,7 @@
 // 統計頁：連續學習天數、熟練度分布、每日複習／測驗量、未來到期量
 // 期間篩選（7／30／90 天）放在最上面，套用到下面所有「期間」相關的數字和圖表
-import { getWords, getSettings, updateSettings, subscribe, scopedWords, activeSetId, getWordSets } from '../store.js';
+import { getWords, getSettings, updateSettings, subscribe, scopedWords, activeSetId } from '../store.js';
+import { scopeTitle } from '../set-ui.js?v=dictionary-scale-1';
 import { esc, goalRingHTML } from '../ui.js';
 import { getLog, todayProgress, currentGoal, onLogTotals } from '../log.js';
 import { columnChart } from '../charts.js';
@@ -8,14 +9,10 @@ import {
   streak, longestStreak, dailySeries, totals, masteryBuckets, MASTERY_LEVELS, FAMILIAR_DAYS, forecast,
 } from '../stats.js?v=stats-progress-1';
 import { MASTERED_DAYS } from '../srs.js';
-import { examPlan } from '../exam-plan.js?v=review-fixes-1';
+import { examPlan } from '../exam-plan.js';
 
 // 目前單字集的名稱（考試計畫依這個範圍計算，和今日複習一樣）
-function scopeName() {
-  const ids = activeSetId().split(',').filter(Boolean);
-  if (!ids.length) return '全部單字';
-  return ids.map((id) => id === 'unfiled' ? '未分類' : getWordSets().find((s) => s.id === id)?.name).join('、');
-}
+const scopeName = () => scopeTitle(activeSetId(), '、');
 
 const fmtExam = (d) => d.replaceAll('-', '/');
 

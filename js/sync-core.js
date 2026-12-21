@@ -12,11 +12,11 @@
 //   - 設定、錯題本：整份以比較新的為準
 import { sanitizeWord, sanitizeLog, sanitizeMistakes, sanitizeSettings } from './backup.js';
 import { normalizeWord } from './parse.js';
+import { SYNCED_SETTINGS } from './synced-settings.js';
 import { mistakeKey } from './mistakes.js';
 import {mergeVersionedWords,birthClock,compareClock} from './word-versions.js';
 
-// 只同步「學習相關」的設定；外觀、口音（每台裝置的語音不同）、模型、統計期間留在各自的裝置
-export const SYNCED_SETTINGS = ['dailyGoal', 'newPerDay', 'cardMode', 'autoGenerate', 'quizScope', 'quizCount', 'part5Fresh', 'examDate'];
+export { SYNCED_SETTINGS };
 
 const LOG_SUM_FIELDS = ['reviews', 'again', 'good', 'learned', 'repeat', 'quiz', 'quizCorrect'];
 

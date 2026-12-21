@@ -6,13 +6,13 @@
 // 和已存短文一樣只存在這台裝置，不同步、不備份（decisions #94）。
 import { profileStorage } from './profile-storage.js';
 import { getSettings } from './store.js';
+import { randomId } from './device-id.js';
 import { generateJSON } from './llm.js';
 import { READING_TYPES, pickReadingWords, buildReadingPrompt, READING_SCHEMA, normalizeReading, sanitizeSaved } from './reading.js?v=reading-1';
 
 const NEXT_KEY = 'toeic-cards:reading-next';
 export const MIN_WORDS = 3;
 
-const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const currentScope = () => String(getSettings().activeSetId || '');
 export const randomReadingType = () => {
   const keys = Object.keys(READING_TYPES);
@@ -29,7 +29,7 @@ export async function writeReading(words, type, signal) {
   });
   const reading = normalizeReading({ ...data, type }, words);
   if (!reading) throw new Error('AI 回傳的短文不完整，請再產生一次');
-  return { ...reading, id: newId(), answers: reading.questions.map(() => null), at: Date.now() };
+  return { ...reading, id: randomId(), answers: reading.questions.map(() => null), at: Date.now() };
 }
 
 // 背景寫好、還沒拿去讀的那篇（不是目前單字集寫的就當作沒有）

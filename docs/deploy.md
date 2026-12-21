@@ -22,7 +22,7 @@
 合併到 `main`（或直接 push）後，GitHub Actions 會先跑完整測試，**全部通過才更新網站**，約需 12 分鐘。流程寫在 [`.github/workflows/tests.yml`](../.github/workflows/tests.yml)。
 
 - **測試沒過**：網站維持原本的版本。到 **Actions** 頁打開紅色的那一次看原因；如果只是網路不穩，按 **Re-run jobs › Re-run all jobs** 重跑。
-- **上線後發現問題，要退回上一版**：到 **Actions** 頁打開上一次成功的 `main` 紀錄（30 天內的才能重跑），按 **Re-run all jobs**，通過後網站會換回那一版。之後記得修正 `main`，否則下次更新又會帶出問題。
+- **上線後發現問題，要退回上一版**：到 **Actions** 頁打開上一次成功的 `main` 紀錄（30 天內的才能重跑），按 **Re-run all jobs**，通過後網站會換回那一版。之後記得修正 `main`，否則下次更新又會帶出問題。退回第 69 步以前的版本時，請先在每台裝置匯出備份（舊版看不懂壓縮過的字卡，見 decisions #142）。
 - **只發布網站需要的檔案**：由 `tools/build_site.py` 的清單決定。新增頂層資料夾給網站用時，要加進 `PUBLISHED`。
 - **上線後檢查**：`python tests/test_deployed.py` 會打開正式網站確認能用。
 
