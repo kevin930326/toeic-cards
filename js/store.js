@@ -4,6 +4,8 @@ import {stampWord,versionCeiling,birthClock,clockToken,mergeTabWords} from './wo
 // 資料儲存：所有單字和設定都存在瀏覽器的 localStorage
 import { normalizeWord } from './parse.js';
 import { readWordList } from './salvage.js';
+import { packWords, unpackText } from './word-codec.js';
+import { SYNCED_SETTINGS } from './synced-settings.js';
 import { normalizeSetName, sanitizeSets, mergeSets, filterSetWords, scopeIds, UNFILED } from './word-sets.js?v=dictionary-scale-1';
 
 const WORDS_KEY = 'toeic-cards:words';
@@ -58,7 +60,7 @@ function writeText(key, text) {
 const DAMAGED_KEY = 'toeic-cards:wordsDamaged';
 export const REPULL_KEY = 'toeic-cards:repull';
 let savedText = profileStorage.getItem(WORDS_KEY);   // 這個分頁上次看到的存檔內容，用來發現別的分頁存過
-const loaded = readWordList(savedText);
+const loaded = readWordList(unpackText(savedText));
 let damagedText = profileStorage.getItem(DAMAGED_KEY) || '';
 if (loaded.damaged) keepDamagedCopy(savedText);
 let words = loaded.words;
@@ -73,7 +75,7 @@ function keepDamagedCopy(text) {
     }
   }
 }
-export function damagedWords() { return damagedText; }
+export function damagedWords() { return damagedText; }   // 可能是壓縮格式，給使用者前先用 unpackText 解開
 export function discardDamagedWords() {
   profileStorage.removeItem(DAMAGED_KEY);
   damagedText = '';
@@ -115,7 +117,7 @@ export function flushWords() {
   if (!wordsDirty) return true;
   try {
     const { adopted } = mergeStoredWords();   // 別的分頁可能剛存過，先合併才不會整份蓋掉
-    const text = JSON.stringify(words);
+    const text = packWords(words);
     writeText(WORDS_KEY, text);
     savedText = text;
     wordsDirty = false;   // 只有存成功才清除；暫時失敗後，離頁／切背景仍可重試。
@@ -139,7 +141,7 @@ function mergeStoredWords() {
   const text = profileStorage.getItem(WORDS_KEY);
   if (!text || text === savedText) return { adopted: false, unsaved: false };
   let stored;
-  try { stored = JSON.parse(text); } catch { stored = null; }
+  try { stored = JSON.parse(unpackText(text)); } catch { stored = null; }
   if (!Array.isArray(stored)) return { adopted: false, unsaved: false };
   savedText = text;
   const tombs = getTombstones();
@@ -201,15 +203,11 @@ export function subscribe(fn) {
 // normalizeWord 放在 parse.js（純函式、可單獨測試），這裡轉出去給其他模組用
 export { normalizeWord };
 
-function newId() {
-  return randomId();
-}
-
 export function createWord(word) {
   const n=nextRevision();
   return {
     _rev:{birth:[n,revisionActor],fields:{}},
-    id: newId(),
+    id: randomId(),
     word: normalizeWord(word),
     phonetic: '',
     pos: '',
@@ -410,13 +408,11 @@ export function getSettings() {
   return settings;
 }
 
-// 會跨裝置同步的設定（要和 sync-core.js 的 SYNCED_SETTINGS 一致；這裡不 import 它，避免互相依賴）
-const SYNCED_KEYS = ['dailyGoal', 'newPerDay', 'cardMode', 'autoGenerate', 'quizScope', 'quizCount', 'part5Fresh', 'examDate'];
 const SETTINGS_AT_KEY = 'toeic-cards:settingsAt';
 
 export function updateSettings(patch, { fromSync = false } = {}) {
   settings = storedSettings();   // 先帶入別的分頁剛改的設定，才不會用舊值整份蓋掉
-  const changedSynced = SYNCED_KEYS.some((k) => k in patch && patch[k] !== settings[k]);
+  const changedSynced = SYNCED_SETTINGS.some((k) => k in patch && patch[k] !== settings[k]);
   settings = { ...settings, ...patch };
   // 記下「要同步的設定」最後修改的時間；從雲端套用時不算本機修改
   if (changedSynced && !fromSync) {try {writeJSON(SETTINGS_AT_KEY, Date.now());}catch { /* 保留待重試時間 */ }}
@@ -487,7 +483,7 @@ function checkedSetName(raw, exceptId = '') {
 }
 
 export function createWordSet(raw) {
-  const set = { id: newId(), name: checkedSetName(raw), updatedAt: nextSetTime(), deleted: false, members: {} };
+  const set = { id: randomId(), name: checkedSetName(raw), updatedAt: nextSetTime(), deleted: false, members: {} };
   replaceSetRecords([...wordSets, set]);
   return set;
 }

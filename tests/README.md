@@ -63,6 +63,7 @@ python tests/test_exam_plan.py  # 考試倒數＋讀書計畫（不需要 Fireba
 python tests/test_multi_tab.py # 兩個分頁同時使用，新增／修改／刪除都不互蓋
 python tests/test_sync_same_word.py # 兩台各自加入同一個字、改拼字（需要 Firebase 模擬器）
 python tests/test_review_followups.py # AI 逐字成敗、停用題、滑卡途中更新、損壞字卡、離線後重連
+python tests/test_storage_capacity.py # 大量字卡自動壓縮、重新整理／多分頁／訪客資料、半份資料救回
 python tests/test_review_regressions.py
 python tests/test_performance.py # 效能：單字探索分批畫、id 對照表、延後存檔、3,000 張字卡的速度上限
 ```
@@ -156,7 +157,7 @@ python tests/test_deployed.py
 
 ## 資料可靠性與持續整合
 
-`python tools/run_checks.py` 執行全部 JS 語法、151 項單元及完整發布清單檢查。修改網站資源後先執行 `python tools/release_manifest.py`；純靜態網站無執行時建置。
+`python tools/run_checks.py` 執行全部 JS 語法、全部單元測試及完整發布清單檢查。修改網站資源後先執行 `python tools/release_manifest.py`；純靜態網站無執行時建置。
 
 官方模擬器已啟動且 8123 未被占用時，`python tools/run_browser_checks.py` 自行管理 HTTP 伺服器並依序執行回歸；可加測試短名稱選跑，例如 `python tools/run_browser_checks.py account_isolation backup_sync`。GitHub Actions 用固定工具版本與 demo-toeic emulators:exec，禁止正式資料。
 

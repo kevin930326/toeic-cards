@@ -13,6 +13,7 @@ import { profileStorage, pendingProfileWrites, profileOwner, profileIsCurrent, p
 import { mergeBackup, parseBackup, buildBackup,sanitizeMistakes } from './backup.js';
 import { mergeLedgers } from './log-ledger.js';
 import { randomId } from './device-id.js';
+import { unpackText } from './word-codec.js';
 import {metaAction,metaSignature} from './meta-sync.js';
 import { getOwnLog, getLogLedger, setLogLedger, onLogChange } from './log.js';
 export { deviceId } from './device-id.js';
@@ -469,7 +470,7 @@ async function doSync() {
     try { mergeSetRecords(sets); } finally { applying = false; }
     if (restoring) profileStorage.removeItem('toeic-cards:restoreIntent');
 
-    const guest = JSON.parse(profileStorage.getItem('toeic-cards:pendingGuest') || 'null');
+    const guest = JSON.parse(unpackText(profileStorage.getItem('toeic-cards:pendingGuest')) || 'null');
     if (guest) {
       if (!flushWords()) throw new Error('帳號字卡尚未存好，訪客資料仍保留，請釋放空間後重試。');
       if (guest.logLedger) guest.logLedger.epoch = getLogLedger().epoch;

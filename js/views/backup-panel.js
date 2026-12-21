@@ -1,12 +1,11 @@
-import { profileStorage } from '../profile-storage.js';
+import { profileStorage, storageChars } from '../profile-storage.js';
 // 設定頁的「備份與還原」區塊：匯出 JSON、匯入（先預覽，再選合併或取代）
-import { getWords, getSettings, replaceWords, replaceSettings, getDefaultSettings } from '../store.js';
-import { getLog, getLogLedger } from '../log.js';
+import { getWords, getDefaultSettings } from '../store.js';
+import { getLog } from '../log.js';
 import { restoreBackup, currentData } from '../restore-data.js';
-import { getMistakes, replaceMistakes } from '../mistakes.js';
+import { getMistakes } from '../mistakes.js';
 import { buildBackup, backupFileName, parseBackup, mergeBackup } from '../backup.js';
 import { esc, toast, confirmAction } from '../ui.js';
-import { getSetRecords, replaceSetRecords, restoreSetRecords } from '../store.js';
 
 const LAST_BACKUP_KEY = 'toeic-cards:lastBackup';
 
@@ -21,8 +20,6 @@ function fmtTime(ms) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-// 把資料寫回去。順序很重要：先換單字，錯題本才不會被「單字不存在」的清理機制刪掉
-
 export function renderBackupPanel(container) {
   let pending = null;   // 讀進來、還沒套用的備份
 
@@ -36,6 +33,7 @@ export function renderBackupPanel(container) {
         <strong>備份檔不包含 Gemini 金鑰。</strong></p>
       <p class="backup-now">目前：單字 <strong>${words.length}</strong> 個・學習紀錄 <strong>${days}</strong> 天・錯題 <strong>${getMistakes().length}</strong> 題
         <span class="muted">・${last ? `上次備份 ${fmtTime(last)}` : '還沒有備份過'}</span></p>
+      <p class="hint-text" id="storageUsage">瀏覽器儲存空間：約用了 ${(storageChars() * 2 / 1048576).toFixed(1)} MB（一般上限至少 5 MB；字卡多時會自動壓縮）</p>
       <div class="backup-actions">
         <button class="btn btn-primary" type="button" id="exportBtn">匯出備份</button>
         <label class="btn btn-outline file-btn">

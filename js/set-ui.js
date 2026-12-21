@@ -9,6 +9,10 @@ export const NEW_SET = '__new-set__';
 export const MULTI_SET = '__multi-set__';
 
 const scopeName = (id) => id === UNFILED ? '未分類' : getWordSets().find((s) => s.id === id)?.name || '';
+// 目前範圍的名稱：'全部單字'，或選到的單字集（多個時用 separator 隔開）
+export function scopeTitle(scope, separator = '＋') {
+  return scopeIds(scope).map(scopeName).join(separator) || '全部單字';
+}
 
 export function setOptions(selected = '', { scopes = false, create = false } = {}) {
   const words = getWords();
@@ -16,7 +20,7 @@ export function setOptions(selected = '', { scopes = false, create = false } = {
   const option = (id, name) => `<option value="${esc(id)}" ${selected === id ? 'selected' : ''}>${esc(name)}</option>`;
   // 目前選了多個單字集時，多一個代表這個組合的選項（顯示名稱與合計字數）
   const multi = scopes && scopeIds(selected).length > 1
-    ? option(selected, `${scopeIds(selected).map(scopeName).join('＋')}（${filterSetWords(words, getSetRecords(), selected).length}）`) : '';
+    ? option(selected, `${scopeTitle(selected)}（${filterSetWords(words, getSetRecords(), selected).length}）`) : '';
   return option('', scopes ? `全部單字（${words.length}）` : '不指定單字集')
     + (scopes ? option('unfiled', `未分類（${unfiled}）`) : '')
     + getWordSets().map((s) => option(s.id, `${s.name}（${counts.get(s.id) || 0}）`)).join('')

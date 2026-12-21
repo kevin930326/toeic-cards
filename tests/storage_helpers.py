@@ -10,3 +10,14 @@ FLUSH = "import('/js/store.js').then((s) => { if (s.flushWords) s.flushWords(); 
 
 def flush(page):
     page.evaluate(FLUSH)
+
+
+# 字卡超過約 60 萬字元時存成壓縮格式（decisions #142），不能直接 JSON.parse。
+# 大字庫的測試先呼叫 expose_saved_words(ctx)，頁面裡就能用 savedWords() 讀到真正存進去的字卡。
+SAVED_WORDS = """import('/js/word-codec.js').then((m) => {
+  window.savedWords = () => JSON.parse(m.unpackText(localStorage.getItem('toeic-cards:words')) || '[]');
+}).catch(() => {});"""
+
+
+def expose_saved_words(ctx):
+    ctx.add_init_script(SAVED_WORDS)
