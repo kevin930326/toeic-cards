@@ -249,8 +249,8 @@ export async function initSync() {
   window.addEventListener('offline', () => { if (state.user) emit({ status: 'offline' }); });
 }
 
-function schedulePush() {
-  if (!state.user || applying) return;
+function schedulePush({ external = false } = {}) {
+  if (!state.user || applying || external) return;   // 別的分頁的修改由那個分頁上傳
   clearTimeout(pushTimer);
   pushTimer = setTimeout(syncNow, PUSH_DELAY);
 }
@@ -345,6 +345,16 @@ export function syncNow() {
   return running;
 }
 
+// 記下雲端已經有的版本。卡片 id 每台裝置可以不同（各自加了同一個字），
+// 比對時換成本機的 id，否則內容相同也會被當成有修改而一直重傳。
+function acknowledge(st, docs, words) {
+  const idOf = new Map(words.map((w) => [w.word, w.id]));
+  for (const d of docs) {
+    const id = idOf.get(d.word);
+    st.pushed[d.word] = remoteVersion(!d.deleted && d.data && id ? { ...d, data: { ...d.data, id } } : d);
+  }
+}
+
 async function doSync() {
   const remote = state.remote;
   const user = state.user;
@@ -377,11 +387,11 @@ async function doSync() {
       for (const word of wanted) {delete tombs[word];delete revisions[word];}
       setTombstones(tombs);
       setTombRevisions(revisions);
-      replaceWords(getWords().map((w,i)=>({...w,updatedAt:now+i+1,_rev:{birth:[now+i+1,actor],fields:{}},_conflicts:[]})));
+      replaceWords(getWords().map((w,i)=>({...w,updatedAt:now+i+1,_rev:{birth:[now+i+1,actor],fields:{},after:[now,actor]},_conflicts:[]})));
       st.pushed = {};
     }
     const applied = applyRemoteWords(getWords(), getTombstones(), docs,getTombRevisions());
-    for (const d of docs) st.pushed[d.word] = remoteVersion(d);
+    acknowledge(st, docs, applied.words);
     st.lastPullAt = maxSyncedAt;
     const s = applied.summary;
     setTombstones(applied.tombstones);
@@ -402,7 +412,7 @@ async function doSync() {
       applying=true;
       try {setTombstones(fresh.tombstones);setTombRevisions(fresh.tombRevisions);replaceWords(fresh.words);} finally {applying=false;}
       if(!flushWords()) throw new Error('雲端已收到資料，但本機尚未存好；請保留備份並重試。');
-      for (const p of merged) st.pushed[p.word] = remoteVersion(p);
+      acknowledge(st, merged, getWords());
       saveState(uid, st);
     }
 

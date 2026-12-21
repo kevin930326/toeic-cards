@@ -60,6 +60,8 @@ python tests/test_security.py   # 資安：CSP 沒有誤擋、注入的程式不
 python tests/test_forms_quiz.py # 詞性變化題：內建題庫、Gemini 補充、錯題本（不需要 Firebase）
 python tests/test_reading.py    # 多益短文閱讀：AI 產生短文、點字查詢、作答與翻譯（不需要 Firebase）
 python tests/test_exam_plan.py  # 考試倒數＋讀書計畫（不需要 Firebase）
+python tests/test_multi_tab.py # 兩個分頁同時使用，新增／修改／刪除都不互蓋
+python tests/test_sync_same_word.py # 兩台各自加入同一個字、改拼字（需要 Firebase 模擬器）
 python tests/test_review_regressions.py
 python tests/test_performance.py # 效能：單字探索分批畫、id 對照表、延後存檔、3,000 張字卡的速度上限
 ```

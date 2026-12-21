@@ -1,6 +1,6 @@
-import { profileStorage } from './profile-storage.js';
+import { profileStorage, profileKey, profileIsCurrent } from './profile-storage.js';
 import { randomId } from './device-id.js';
-import {stampWord,versionCeiling,birthClock,clockToken} from './word-versions.js';
+import {stampWord,versionCeiling,birthClock,clockToken,mergeTabWords} from './word-versions.js';
 // 資料儲存：所有單字和設定都存在瀏覽器的 localStorage
 import { normalizeWord } from './parse.js';
 import { normalizeSetName, sanitizeSets, mergeSets, filterSetWords, scopeIds, UNFILED } from './word-sets.js?v=dictionary-scale-1';
@@ -41,9 +41,10 @@ function readJSON(key, fallback) {
   }
 }
 
-function writeJSON(key, value) {
+function writeJSON(key, value) { writeText(key, JSON.stringify(value)); }
+function writeText(key, text) {
   try {
-    profileStorage.setItem(key, JSON.stringify(value));
+    profileStorage.setItem(key, text);
   } catch (e) {
     console.error('儲存資料失敗', key, e);
     throw new Error('瀏覽器儲存空間不足或被封鎖，資料沒有存到。');
@@ -51,6 +52,7 @@ function writeJSON(key, value) {
 }
 
 let words = readJSON(WORDS_KEY, []);
+let savedText = profileStorage.getItem(WORDS_KEY);   // 這個分頁上次看到的存檔內容，用來發現別的分頁存過
 const revisionActor=randomId();
 let revisionCounter=Math.max(0,...words.map(versionCeiling),...Object.values(readJSON('toeic-cards:deleted',{})));
 function nextRevision(known=0) {revisionCounter=Math.max(revisionCounter,known)+1;return revisionCounter;}
@@ -68,8 +70,9 @@ delete settings.part5Prefetch;
 const SETS_KEY = 'toeic-cards:wordSets';
 let wordSets = sanitizeSets(readJSON(SETS_KEY, []));
 
-function emit() {
-  for (const fn of listeners) fn();
+// external：變動來自同一個瀏覽器的另一個分頁（那個分頁會負責上傳，這裡只需要更新畫面）
+function emit({ external = false } = {}) {
+  for (const fn of listeners) fn({ external });
 }
 
 // 存字卡：先通知畫面更新，等畫面畫好再存（字卡多時整份轉成文字要幾十毫秒，不要卡在點擊和畫面之間）
@@ -85,8 +88,12 @@ export function flushWords() {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   if (!wordsDirty) return true;
   try {
-    writeJSON(WORDS_KEY, words);
+    const { adopted } = mergeStoredWords();   // 別的分頁可能剛存過，先合併才不會整份蓋掉
+    const text = JSON.stringify(words);
+    writeText(WORDS_KEY, text);
+    savedText = text;
     wordsDirty = false;   // 只有存成功才清除；暫時失敗後，離頁／切背景仍可重試。
+    if (adopted) emit({ external: true });
     return true;
   } catch (e) {
     window.dispatchEvent(new CustomEvent('toeic:save-error', { detail: { message: e.message } }));
@@ -100,10 +107,64 @@ function saveWords() {
   if (!saveTimer) saveTimer = setTimeout(flushWords, SAVE_DELAY);
 }
 
+// ---- 同一個瀏覽器同時開多個分頁 ----
+// 每個分頁各有一份記憶體資料，存檔又是整份寫入，所以存檔前、以及別的分頁存檔後都要先合併。
+function mergeStoredWords() {
+  const text = profileStorage.getItem(WORDS_KEY);
+  if (!text || text === savedText) return { adopted: false, unsaved: false };
+  let stored;
+  try { stored = JSON.parse(text); } catch { stored = null; }
+  if (!Array.isArray(stored)) return { adopted: false, unsaved: false };
+  savedText = text;
+  const tombs = getTombstones();
+  const result = mergeTabWords(stored, words, tombs, getTombRevisions());
+  words = result.words;
+  revisionCounter = Math.max(revisionCounter, ...words.map(versionCeiling), ...Object.values(tombs));
+  reindex();
+  return result;
+}
+
+function adoptStoredWords() {
+  const { adopted, unsaved } = mergeStoredWords();
+  if (unsaved) {
+    wordsDirty = true;
+    if (!saveTimer) saveTimer = setTimeout(flushWords, SAVE_DELAY);
+  }
+  return adopted;
+}
+
+// 目前選的單字集是「這個分頁正在練的範圍」，不跟著別的分頁切換
+const storedSettings = () => ({ ...settings, ...readJSON(SETTINGS_KEY, {}), activeSetId: settings.activeSetId });
+
+function adoptOtherTab() {
+  if (!profileIsCurrent()) return;   // 帳號已切換，由 profile-storage 重新載入
+  const nextSets = mergeSets(wordSets, readJSON(SETS_KEY, []));
+  const nextSettings = storedSettings();
+  const changed = [
+    adoptStoredWords(),
+    JSON.stringify(nextSets) !== JSON.stringify(mergeSets([], wordSets)),
+    JSON.stringify(nextSettings) !== JSON.stringify(settings),
+  ].some(Boolean);
+  wordSets = nextSets;
+  settings = nextSettings;
+  if (changed) emit({ external: true });
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', flushWords);
   window.addEventListener('toeic:profile-leave', e => { if (!flushWords()) e.preventDefault(); });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushWords(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushWords();
+    else adoptOtherTab();   // 在背景被系統凍結時收不到通知，回來時再對一次
+  });
+  const shared = new Set([WORDS_KEY, SETS_KEY, SETTINGS_KEY].map((key) => profileKey(key)));
+  window.addEventListener('storage', (e) => {
+    if (e.key === profileKey('toeic-cards:restoreIntent') && e.newValue) {
+      // 別的分頁用備份「整份取代」：這裡的舊資料不能再合併回去，直接重新載入
+      wordsDirty = false;
+      location.reload();
+    } else if (shared.has(e.key) && e.newValue !== null) adoptOtherTab();
+  });
 }
 
 export function subscribe(fn) {
@@ -164,6 +225,7 @@ export function addWords(list, { autoGenerate = true, initialData = new Map() } 
   const skipped = [];
   const seen = new Set(words.map((w) => w.word));
   const tombs = getTombstones();   // 只讀一次（原本每加一個字就重新讀一次）
+  const revisions = getTombRevisions();
   let tombsChanged = false;
   // 同一批的字時間各差 1 毫秒，讓「新字」照貼上的順序出現在複習裡
   const base = Date.now();
@@ -175,8 +237,12 @@ export function addWords(list, { autoGenerate = true, initialData = new Map() } 
       continue;
     }
     seen.add(n);
-    if (tombs[n]) { delete tombs[n]; tombsChanged = true; }   // 刪掉後又加回來
     const w = createWord(n);
+    if (tombs[n]) {   // 刪掉後又加回來
+      w._rev.after = supersededDeletion(n, tombs, revisions);
+      delete tombs[n];
+      tombsChanged = true;
+    }
     const prepared = initialData.get(n);
     // 只允許預填內容欄位，id、建立時間與學習進度仍由儲存模組管理。
     if (prepared) for (const key of ['phonetic', 'pos', 'zh', 'en', 'examples', 'collocations', 'forms', 'synonyms', 'src', 'lookup', 'pack']) {
@@ -209,13 +275,35 @@ export function updateWord(id, patch) {
           set.members[n] = { present: true, at: now };
         }
       }
-      writeJSON(SETS_KEY, wordSets);
+      saveSets(wordSets);
+      renameIdentity(w, n);
     }
     patch = { ...patch, word: n };
   }
   Object.assign(w, stampWord(w,patch,nextRevision(versionCeiling(w)),revisionActor));
   saveWords();
   return w;
+}
+
+// 雲端和其他裝置以拼字辨認單字，所以改拼字＝刪掉舊拼字＋用新拼字建立（內容與進度照搬）。
+// 沒留下舊拼字的刪除紀錄，其他裝置會兩個字都留著。
+function renameIdentity(w, nextWord) {
+  const tombs = getTombstones();
+  const revisions = getTombRevisions();
+  const after = supersededDeletion(nextWord, tombs, revisions);
+  const n = nextRevision(versionCeiling(w));
+  tombs[w.word] = n;
+  revisions[w.word] = [n, revisionActor, clockToken(birthClock(w))];
+  delete tombs[nextWord];
+  setTombRevisions(revisions);
+  setTombstones(tombs);
+  w._rev = { birth: [nextRevision(), revisionActor], fields: {}, ...(after ? { after } : {}) };
+}
+
+// 這個拼字上次被刪除的版本；重新建立時記在卡片上，合併時才知道要取代舊的那一代
+function supersededDeletion(word, tombs, revisions) {
+  if (tombs[word] === undefined) return null;
+  return revisions[word] || [tombs[word], 'legacy'];
 }
 
 // 一次更新多個字、只存一次檔（批次處理時比較快）。patches: [[id, patch], ...]
@@ -301,6 +389,7 @@ const SYNCED_KEYS = ['dailyGoal', 'newPerDay', 'cardMode', 'autoGenerate', 'quiz
 const SETTINGS_AT_KEY = 'toeic-cards:settingsAt';
 
 export function updateSettings(patch, { fromSync = false } = {}) {
+  settings = storedSettings();   // 先帶入別的分頁剛改的設定，才不會用舊值整份蓋掉
   const changedSynced = SYNCED_KEYS.some((k) => k in patch && patch[k] !== settings[k]);
   settings = { ...settings, ...patch };
   // 記下「要同步的設定」最後修改的時間；從雲端套用時不算本機修改
@@ -333,10 +422,14 @@ function nextSetTime(records = wordSets) {
 }
 
 export function replaceSetRecords(list) {
-  const next = mergeSets([], list);
+  saveSets(list);
+  emit();
+}
+// 和已存的合併後再寫，別的分頁剛改的分類不會被蓋掉
+function saveSets(list) {
+  const next = mergeSets(list, readJSON(SETS_KEY, []));
   writeJSON(SETS_KEY, next);
   wordSets = next;
-  emit();
 }
 
 export function mergeSetRecords(list) { replaceSetRecords(mergeSets(wordSets, list)); }
