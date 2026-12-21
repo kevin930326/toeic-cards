@@ -2,7 +2,16 @@ import {profileStorage} from './profile-storage.js';
 import {currentQuizQuestion} from './question-policy.js';
 import {esc} from './ui.js';
 const KEY='toeic-cards:questionReports';
-export function questionReports() {try{return JSON.parse(profileStorage.getItem(KEY)||'[]');}catch{return [];}}
+// 挑題時每一題都會查，內容沒變就沿用上次解析的結果
+let cachedText=null,cachedReports=[];
+export function questionReports() {
+  const text=profileStorage.getItem(KEY)||'[]';
+  if(text!==cachedText) {
+    try {const list=JSON.parse(text);cachedReports=Array.isArray(list)?list:[];}catch {cachedReports=[];}
+    cachedText=text;
+  }
+  return cachedReports;
+}
 export function questionEnabled(q) { return currentQuizQuestion(q) && !questionReports().some(r=>r.id===(q.extra?.qid||q.prompt) && r.revision===(q.extra?.revision||q.extra?.policy)); }
 export function reportQuestion(q) {
   const prior=document.activeElement;

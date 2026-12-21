@@ -12,7 +12,9 @@ const FLY_MS = 220;
 const EDGE_GUTTER = 24;  // 螢幕邊緣留給 iPhone 的上一頁／下一頁手勢
 
 // onTap(target)：點一下（target 是點到的元素）；有提供時，之後跟著來的 click 會被擋掉避免重複
-export function attachSwipe(el, { onSwipe, onDrag, onTap, threshold = 90 }) {
+// onIdle()：一次按住、拖曳或飛出動畫結束。這段期間不要重畫卡片（會讓這次滑動不算數），
+//   回傳的函式有 isActive() 可以查，等 onIdle 再補畫
+export function attachSwipe(el, { onSwipe, onDrag, onTap, onIdle, threshold = 90 }) {
   let active = false;
   let dragging = false;
   let pointerId = null;
@@ -90,6 +92,7 @@ export function attachSwipe(el, { onSwipe, onDrag, onTap, threshold = 90 }) {
         suppressClickUntil = Date.now() + 700;
         onTap(e.target);
       }
+      if (!disposed) onIdle?.();
       return;
     }
     dragging = false;
@@ -108,18 +111,24 @@ export function attachSwipe(el, { onSwipe, onDrag, onTap, threshold = 90 }) {
         flying = false;
         onSwipe(dir);
         // 自由翻卡只剩一張時仍需歸位；切頁或重畫已由 cleanup 處理。
-        if (!disposed) { el.classList.remove('is-flying'); reset(); }
+        if (!disposed) { el.classList.remove('is-flying'); reset(); onIdle?.(); }
       });
     } else {
       el.classList.remove('is-dragging');
       el.style.transform = '';
       onDrag?.(0);
+      onIdle?.();
     }
   }
 
   function cancel(e) {
     if (!active || e.pointerId !== pointerId) return;
     interrupt();
+  }
+
+  // 滑鼠按下後還沒拖動就移出卡片放開：卡片收不到 pointerup，從視窗補上
+  function upOutside(e) {
+    if (active && e.pointerId === pointerId && !el.contains(e.target)) interrupt();
   }
 
   function lostCapture(e) {
@@ -137,6 +146,7 @@ export function attachSwipe(el, { onSwipe, onDrag, onTap, threshold = 90 }) {
     release();
     el.classList.remove('is-flying');
     reset();
+    if (!disposed) onIdle?.();
   }
 
   function touchStart(e) {
@@ -171,10 +181,11 @@ export function attachSwipe(el, { onSwipe, onDrag, onTap, threshold = 90 }) {
   el.addEventListener('touchstart', touchStart, { passive: true });
   el.addEventListener('touchmove', touchMove, { passive: false });
   el.addEventListener('click', click, true);
+  window.addEventListener('pointerup', upOutside);
   window.addEventListener('blur', interrupt);
   window.addEventListener('pagehide', interrupt);
   document.addEventListener('visibilitychange', visibility);
-  return () => {
+  const detach = () => {
     disposed = true;
     interrupt();
     el.removeEventListener('pointerdown', down);
@@ -185,10 +196,13 @@ export function attachSwipe(el, { onSwipe, onDrag, onTap, threshold = 90 }) {
     el.removeEventListener('touchstart', touchStart);
     el.removeEventListener('touchmove', touchMove);
     el.removeEventListener('click', click, true);
+    window.removeEventListener('pointerup', upOutside);
     window.removeEventListener('blur', interrupt);
     window.removeEventListener('pagehide', interrupt);
     document.removeEventListener('visibilitychange', visibility);
   };
+  detach.isActive = () => !disposed && (active || flying);
+  return detach;
 }
 
 // 讓卡片往左或右飛出去（按鈕、鍵盤評分時也用同一個動畫）

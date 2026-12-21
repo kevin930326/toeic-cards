@@ -71,6 +71,7 @@ export function renderReview(root) {
   }
   let busy = false;   // 飛出動畫進行中，避免連按
   let detachSwipe;
+  let stale = false;  // 滑卡途中資料變了，等這次滑動結束再重畫
   const lookupMode = createCardLookupMode();
 
   function current() {
@@ -79,7 +80,15 @@ export function renderReview(root) {
     return session.queue.length ? getWord(session.queue[0]) : null;
   }
 
+  // 背景更新（同步、查字典、AI 生成…）要重畫時走這裡：滑卡途中先不換掉卡片，否則這次評分會遺失
+  function refresh() {
+    if (busy) return;
+    if (detachSwipe?.isActive()) { stale = true; return; }
+    draw();
+  }
+
   function draw() {
+    stale = false;
     detachSwipe?.();
     // 頁面開著跨過一天（例如主畫面 App 停在背景到隔天）：換成今天的清單
     if (session.day !== dayKey(Date.now())) startSession();
@@ -161,7 +170,12 @@ export function renderReview(root) {
     card.addEventListener('click', (e) => { e.stopPropagation(); tap(e.target); });
     detachSwipe = attachSwipe(wrap, {
       onTap: tap,
-      onSwipe: (dir) => answer(dir === 'right' ? 'good' : 'again', { animated: true }),
+      onSwipe: (dir) => {
+        // 飛出途中這張卡被別處刪除或複習過：不要把評分記到下一張
+        if (current()?.id !== w.id) { draw(); return; }
+        answer(dir === 'right' ? 'good' : 'again', { animated: true });
+      },
+      onIdle: () => { if (stale) refresh(); },
       onDrag: (dx) => {
         wrap.style.setProperty('--good', Math.max(0, Math.min(1, dx / 90)));
         wrap.style.setProperty('--again', Math.max(0, Math.min(1, -dx / 90)));
@@ -240,8 +254,10 @@ export function renderReview(root) {
     busy = true;
     lookupMode.reset();
     if (!animated) {
+      detachSwipe?.();   // 按鈕或鍵盤評分時，取消還在進行的拖曳
       const wrap = root.querySelector('#swipe');
       if (wrap) await flyOut(wrap, rating === 'good' ? 'right' : 'left');
+      if (session.queue[0] !== w.id) { busy = false; draw(); return; }   // 動畫途中被別處刪除或複習過
     }
     const now = Date.now();
     const wasNew = isNew(w);
@@ -296,21 +312,21 @@ export function renderReview(root) {
   }
 
   draw();
-  const unsub = subscribe(() => { if (!busy) draw(); });
+  const unsub = subscribe(refresh);
   // 今日目標、完成畫面的次數：別台裝置的紀錄同步進來也要更新
-  const unsubLog = onLogTotals(() => { if (!busy) draw(); });
+  const unsubLog = onLogTotals(refresh);
   // 沒有資料變動時，也要讓時間到了的字（例如 10 分鐘前在別台按「不熟」）出現
   const recheck = () => {
     if (busy || document.visibilityState === 'hidden') return;
-    if (session.day !== dayKey(Date.now()) || syncSession()) draw();
+    if (session.day !== dayKey(Date.now()) || syncSession()) refresh();
   };
   const timer = setInterval(recheck, 30000);
   document.addEventListener('visibilitychange', recheck);
-  const unsubLookup = onLookupStatus(() => { if (!busy) draw(); });
+  const unsubLookup = onLookupStatus(refresh);
   let genKey = '';
   const unsubGen = onGenerateStatus((st) => {
     const k = `${st.running}|${st.done}|${st.failed}`;
-    if (k !== genKey) { genKey = k; if (!busy) draw(); }
+    if (k !== genKey) { genKey = k; refresh(); }
   });
   document.addEventListener('keydown', onKey);
   return () => {
