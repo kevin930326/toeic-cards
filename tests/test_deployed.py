@@ -85,6 +85,14 @@ with sync_playwright() as p:
     page.reload()
     page.wait_for_load_state('networkidle')
     check(page.evaluate('!!navigator.serviceWorker.controller'), 'Service Worker 接手網頁')
+    # 第一次開啟時 Service Worker 還沒接手，那時查過的字不會留在離線快取；接手後再查一次
+    page.click('#openLookup')
+    page.fill('#lookupInput', 'ac')
+    page.get_by_role('option', name='act', exact=True).wait_for()
+    page.fill('#lookupInput', 'discussed')
+    page.locator('#lookupForm button').click()
+    page.wait_for_selector('.lookup-meaning')
+    page.locator('#lookupDialog [data-close]').click()
     for _ in range(100):
         if page.evaluate("""async () => {
           const c = await caches.open((await caches.keys()).find(n=>n.startsWith('toeic-shell-')));

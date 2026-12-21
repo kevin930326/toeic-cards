@@ -10,7 +10,9 @@ class Quiet(SimpleHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     disable_nagle_algorithm=True
     def log_message(self,*args):pass
-server=ThreadingHTTPServer(('127.0.0.1',8123),partial(Quiet,directory=str(ROOT)))
+class Server(ThreadingHTTPServer):
+    request_queue_size=128   # 預設只排 5 條連線，瀏覽器同時要很多檔案時可能被拒絕，頁面會空白
+server=Server(('127.0.0.1',8123),partial(Quiet,directory=str(ROOT)))
 threading.Thread(target=server.serve_forever,daemon=True).start()
 os.environ['BASE_URL']='http://127.0.0.1:8123/'
 # 自動找出所有瀏覽器測試（tests/test_*.py），新增的測試不會因為忘了加進清單而沒跑。

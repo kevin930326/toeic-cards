@@ -11,16 +11,20 @@
    git push -u origin main
    ```
 3. **開啟 Pages**：repo 的 **Settings › Pages**
-   - Source：**Deploy from a branch**
-   - Branch：**main**，資料夾 **/ (root)**，按 Save
-4. 等 1～2 分鐘，網址會是 `https://<你的帳號>.github.io/toeic-cards/`
+   - Source：選 **GitHub Actions**（選了就會自動儲存，不用再選分支）
+4. 到 **Actions** 頁等測試和發布跑完（約 12 分鐘），網址會是 `https://<你的帳號>.github.io/toeic-cards/`
 
 > 網站裡的路徑全部是相對路徑（`./`），所以放在子路徑 `/toeic-cards/` 底下也能正常運作。
 > 根目錄的 `.nojekyll` 讓 GitHub 不要用 Jekyll 處理檔案，原封不動地提供。
 
 ## 之後更新
 
-改完程式、commit、`git push`，GitHub Pages 大約 1 分鐘內就會自動更新。
+合併到 `main`（或直接 push）後，GitHub Actions 會先跑完整測試，**全部通過才更新網站**，約需 12 分鐘。流程寫在 [`.github/workflows/tests.yml`](../.github/workflows/tests.yml)。
+
+- **測試沒過**：網站維持原本的版本。到 **Actions** 頁打開紅色的那一次看原因；如果只是網路不穩，按 **Re-run jobs › Re-run all jobs** 重跑。
+- **上線後發現問題，要退回上一版**：到 **Actions** 頁打開上一次成功的 `main` 紀錄（30 天內的才能重跑），按 **Re-run all jobs**，通過後網站會換回那一版。之後記得修正 `main`，否則下次更新又會帶出問題。
+- **只發布網站需要的檔案**：由 `tools/build_site.py` 的清單決定。新增頂層資料夾給網站用時，要加進 `PUBLISHED`。
+- **上線後檢查**：`python tests/test_deployed.py` 會打開正式網站確認能用。
 
 - 修改 HTML／CSS／JS／圖示／內建單字包後，先執行 `python tools/release_manifest.py` 更新 `sw.js` 的 SHA-256 完整發布清單，再執行 `python tools/run_checks.py`。這是開發者提交前檢查，網站仍直接提供靜態檔案，不需執行時建置。
 - Service Worker 先下載並核對整個發布；失敗保留舊版。成功後等待所有舊分頁與主畫面 App 關閉，再整份切換；不強制更新正在操作的頁面。若看到新版提示，先確認已存檔，再關閉所有分頁／App 重開。不要只重新整理其中一頁。
