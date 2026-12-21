@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  grade, againPosition, buildQueue, reconcileQueue, countToday, dayStart, dayKey, previewIntervals, formatInterval,
+  grade, againPosition, buildQueue, reconcileQueue, countToday, dayStart, dayKey,
   DAY, MINUTE, LEARNING_STEP, DEFAULT_EASE, MIN_EASE,
 } from '../../js/srs.js';
 import { mulberry32 } from '../../js/quiz.js';
@@ -84,15 +84,6 @@ test('複習清單：挑出到期的舊字，再補新字（越早加入越先�
   assert.deepEqual(buildQueue(words, NOW, 0).sort(), ['due-1', 'due-2']);
   assert.deepEqual(buildQueue(words, NOW, -5).sort(), ['due-1', 'due-2']);
   assert.deepEqual(countToday(words, NOW, 2), { due: 2, fresh: 2, total: 4 });
-});
-
-test('按鈕上的間隔預覽與格式', () => {
-  const p = previewIntervals(null, NOW);
-  assert.equal(formatInterval(p.again), '10 分鐘');
-  assert.equal(formatInterval(p.good), '1 天');
-  assert.equal(formatInterval(3 * 60 * MINUTE), '3 小時');
-  assert.equal(formatInterval(45 * DAY), '2 個月');
-  assert.equal(formatInterval(400 * DAY), '1.1 年');
 });
 
 test('佇列和同步資料對齊：別處複習過的拿掉、新到期的補上、自己重排的保留', async () => {

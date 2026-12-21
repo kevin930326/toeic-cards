@@ -8,7 +8,7 @@ import { setCardFlipped, handleCardTap, flashcardHTML, modeToggleHTML, swipeLabe
 import { createCardLookupMode } from '../card-lookup-mode.js';
 import { attachSwipe, flyOut } from '../swipe.js?v=swipe-isolation-1';
 import {
-  grade, againPosition, buildQueue, reconcileQueue, previewIntervals, formatInterval, isNew, dayKey, dayStart, DAY, MASTERED_DAYS,
+  grade, againPosition, buildQueue, reconcileQueue, isNew, dayKey, dayStart, DAY, MASTERED_DAYS,
 } from '../srs.js';
 import { recordReview, learnedToday, getDay, todayProgress, getLog, currentGoal, onLogTotals } from '../log.js';
 import { streak } from '../stats.js?v=stats-progress-1';
@@ -98,11 +98,10 @@ export function renderReview(root) {
     lookupMode.prepare(JSON.stringify([activeSetId(), w?.id, cardMode]));
     if (!w) { drawDone(); return; }
 
-    const now = Date.now();
-    const iv = previewIntervals(w.srs, now);
     const doneCount = session.total - session.queue.length;
     const pct = session.total ? Math.round((doneCount / session.total) * 100) : 0;
-    const tag = isNew(w) ? '新字' : `複習・間隔 ${w.srs.interval || 0} 天`;
+    // 不顯示間隔天數、下次時間和「不熟」印章：會變成提示，也會讓人捨不得按「不熟」（decisions #134）
+    const tag = isNew(w) ? '新字' : '複習';
     const touch = window.matchMedia('(hover: none)').matches;
 
     root.innerHTML = `
@@ -122,6 +121,7 @@ export function renderReview(root) {
               flipped: session.flipped,
               mode: cardMode,
               corner: tag,
+              showUnfamiliar: false,
               lookupEnabled: lookupMode.enabled,
               lookupOnly: lookupMode.lookupOnly,
               hint: touch ? '點一下翻面・左右滑動評分' : '點一下翻面',
@@ -131,10 +131,10 @@ export function renderReview(root) {
         </div>
         <div class="grade-controls">
           <button class="btn grade-btn grade-again" id="again" type="button">
-            <span>✗ 不熟</span><small>${formatInterval(iv.again)}後</small>
+            <span>✗ 不熟</span>
           </button>
           <button class="btn grade-btn grade-good" id="good" type="button">
-            <span>✓ 會</span><small>${formatInterval(iv.good)}後</small>
+            <span>✓ 會</span>
           </button>
         </div>
         <p class="swipe-tip hint-text">從卡片中央左右滑動；螢幕邊緣保留給上一頁／下一頁。</p>

@@ -83,25 +83,6 @@ export function grade(srs, rating, now) {
 
 const round2 = (n) => Math.round(n * 100) / 100;
 
-// 預覽按下「不熟」「會」之後各隔多久，顯示在按鈕上
-export function previewIntervals(srs, now) {
-  return {
-    again: grade(srs, 'again', now).due - now,
-    good: grade(srs, 'good', now).due - dayStart(now),
-  };
-}
-
-export function formatInterval(ms) {
-  if (ms < DAY) {
-    const min = Math.round(ms / MINUTE);
-    return min < 60 ? `${min} 分鐘` : `${Math.round(min / 60)} 小時`;
-  }
-  const days = Math.round(ms / DAY);
-  if (days < 30) return `${days} 天`;
-  if (days < 365) return `${Math.round(days / 30)} 個月`;
-  return `${(days / 365).toFixed(1)} 年`;
-}
-
 // 建立今天的複習清單：先到期的舊字，再補新字（越早加入的越先被挑進來）。
 // 兩組各自打亂順序：每次順序都一樣的話，會變成靠「下一張是哪張」猜，而不是真的記得
 export function buildQueue(words, now, newLimit, rng = Math.random) {

@@ -110,8 +110,11 @@ with sync_playwright() as p:
     check(page.locator('.nav a.active').get_attribute('data-route') == 'review', '首頁是「複習」')
     check(page.locator('#reviewBadge').inner_text() == '5', f"導覽列徽章 {page.locator('#reviewBadge').inner_text()}（到期 2＋新字上限 3）")
     check(remain(page) == 5 and head(page) == 'overdue', '先複習最早到期的字')
-    check('3 天' not in page.locator('#good').inner_text() and '8 天' in page.locator('#good').inner_text(), f"「會」按鈕預覽間隔：{page.locator('#good').inner_text()!r}")
-    check('10 分鐘' in page.locator('#again').inner_text(), '「不熟」按鈕預覽 10 分鐘')
+    def no_hint():   # 正反面和按鈕都不能透露以前背得怎麼樣（decisions #134）
+        text = page.locator('.review-stage').evaluate('(el) => el.textContent') + page.locator('.grade-controls').inner_text()
+        return '間隔' not in text and ' 天' not in text and '分鐘' not in text and page.locator('.stamp').count() == 0
+    check(page.locator('.card-front .card-corner').inner_text() == '複習' and no_hint(), '卡片和按鈕不顯示間隔天數')
+    check(page.locator('#again').inner_text() == '✗ 不熟' and page.locator('#good').inner_text() == '✓ 會', '評分按鈕只有「不熟」和「會」')
     page.screenshot(path=os.path.join(OUT, 's5_review.png'))
 
     # a. 點擊翻面 → 按「會」
@@ -125,6 +128,8 @@ with sync_playwright() as p:
     check(w['srs']['interval'] == 8 and w['srs']['reps'] == 3, f"overdue 間隔 3→8 天：{w['srs']['interval']}")
     check(remain(page) == 4 and page.locator('#reviewBadge').inner_text() == '4', '剩 4 張、徽章同步更新')
     check('is-flipped' not in page.get_attribute('#card', 'class'), '下一張從正面開始')
+
+    check(db(page)['mastered']['unfamiliar'] is True and no_hint(), '標記不熟的字在複習時不顯示印章，標記仍保留')
 
     # b. → 鍵：間隔達 21 天自動取消「不熟」
     page.keyboard.press('ArrowRight')

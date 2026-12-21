@@ -73,13 +73,13 @@ export function backHTML(w, mode, { lookupEnabled = true } = {}) {
 }
 
 // 一張完整的卡片（含正反面）。corner：正面左上角的小字
-export function flashcardHTML(w, { flipped, mode, corner, hint = '點一下翻面', lookupEnabled = true, lookupOnly = false }) {
+export function flashcardHTML(w, { flipped, mode, corner, hint = '點一下翻面', lookupEnabled = true, lookupOnly = false, showUnfamiliar = true }) {
   return `
-    <div class="flashcard ${flipped ? 'is-flipped' : ''} ${w.unfamiliar ? 'is-unfamiliar' : ''}" id="card"
+    <div class="flashcard ${flipped ? 'is-flipped' : ''} " id="card"
       role="group" aria-roledescription="可翻面的單字卡" tabindex="0" data-word="${esc(w.word)}" data-lookup-only="${lookupOnly}" aria-label="${esc(w.word)}，${lookupOnly ? '點字查詢模式' : flipped?'背面，按空白鍵翻面':'正面，按空白鍵翻面'}">
       <div class="card-face card-front" aria-hidden="${flipped}" ${flipped?'inert':''}>
         <span class="card-corner">${esc(corner)}</span>
-        ${w.unfamiliar ? '<span class="stamp">不熟</span>' : ''}
+        ${w.unfamiliar && showUnfamiliar ? '<span class="stamp">不熟</span>' : ''}
         <p class="headword">${esc(w.word)}</p>
         ${w.phonetic ? `<p class="phonetic">${esc(w.phonetic)}</p>` : ''}
         ${canSpeak() ? `<button class="icon-btn speak-btn" type="button" data-speak aria-label="播放 ${esc(w.word)} 的發音" title="發音">${speakerIcon}</button>` : ''}
