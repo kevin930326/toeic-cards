@@ -27,6 +27,8 @@ with sync_playwright() as p:
     pg.get_by_role('navigation',name='設定區塊').get_by_role('button',name='AI',exact=True).click()
     expect(pg.locator('#aiPanelSection>summary')).to_be_focused()
     assert pg.locator('#aiPanelSection').get_attribute('open') is not None
+    # 等「展開」先存好再收合：太接近的兩次切換，瀏覽器會合併成一次通知，狀態沒變就不會存
+    pg.wait_for_function("()=>JSON.parse(localStorage.getItem('toeic-cards:settingsSections')||'{}').aiPanel===true")
     pg.keyboard.press('Enter')
     pg.wait_for_function("()=>JSON.parse(localStorage.getItem('toeic-cards:settingsSections')||'{}').aiPanel===false")
     pg.reload(wait_until='networkidle');assert pg.locator('#aiPanelSection').get_attribute('open') is None
